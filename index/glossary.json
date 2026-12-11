@@ -1,0 +1,92 @@
+{
+  "terms": [
+    "PROFIBUS",
+    "PROFIBUS-DP",
+    "PROFIBUS-PA",
+    "PROFIBUS-FMS",
+    "PROFINET",
+    "MODBUS",
+    "Modbus-RTU",
+    "Modbus-TCP",
+    "Modbus-ASCII",
+    "CAN",
+    "CANopen",
+    "DeviceNet",
+    "AS-i",
+    "AS-Interface",
+    "Foundation Fieldbus",
+    "HART",
+    "Ethernet",
+    "10BASE-T",
+    "10BASE2",
+    "10BASE5",
+    "100BASE-TX",
+    "CSMA/CD",
+    "CSMA/CA",
+    "Token Passing",
+    "Master-Slave",
+    "RS-485",
+    "RS-422",
+    "RS-232",
+    "Manchester",
+    "NRZ",
+    "CRC",
+    "baud",
+    "token"
+  ],
+  "synonyms": {
+    "cáp xoắn cặp": [
+      "twisted pair",
+      "UTP",
+      "STP",
+      "10BASE-T",
+      "RS-485"
+    ],
+    "cáp đồng trục": [
+      "coaxial",
+      "10BASE2",
+      "10BASE5"
+    ],
+    "cáp quang": [
+      "fiber optic",
+      "optical fiber"
+    ],
+    "chuẩn": [
+      "standard",
+      "giao thức"
+    ],
+    "tốc độ truyền": [
+      "bit rate",
+      "baud rate",
+      "tốc độ bit"
+    ],
+    "truy nhập đường truyền": [
+      "media access",
+      "MAC",
+      "CSMA/CD",
+      "CSMA/CA",
+      "Token Passing"
+    ],
+    "hình sao": [
+      "star topology",
+      "star"
+    ],
+    "hình tuyến": [
+      "bus topology",
+      "bus"
+    ],
+    "hình vòng": [
+      "ring topology",
+      "ring"
+    ],
+    "bộ lặp": [
+      "repeater"
+    ],
+    "cổng nối": [
+      "gateway"
+    ],
+    "cầu nối": [
+      "bridge"
+    ]
+  }
+}

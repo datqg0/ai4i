@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+work/
+models/*/
+!models/.gitkeep
+index/*.index
+index/*.pkl
+index/figures/*.png
+*.tar.gz
+*.sha256
+*.pdf

@@ -1,0 +1,50 @@
+{
+  "llm_backend": "llamacpp",
+  "model": "Qwen/Qwen3-4B-GGUF Q4_K_M",
+  "runtime": "llama-cpp-python 0.3.31",
+  "device": "GTX 1650 Vulkan",
+  "max_model_len": 2048,
+  "retrieval": "bm25",
+  "single_low_conf_margin": 0,
+  "total": 10,
+  "accuracy": 1.0,
+  "hit_at_k": 1.0,
+  "latency_p50_ms": 2298.0,
+  "latency_p95_ms": 6559.0,
+  "by_type": {
+    "calc": {
+      "count": 1,
+      "accuracy": 1.0,
+      "p95_ms": 6559.0
+    },
+    "multi": {
+      "count": 2,
+      "accuracy": 1.0,
+      "p95_ms": 3419.0
+    },
+    "single": {
+      "count": 5,
+      "accuracy": 1.0,
+      "p95_ms": 2458.0
+    },
+    "tf": {
+      "count": 2,
+      "accuracy": 1.0,
+      "p95_ms": 2510.0
+    }
+  },
+  "by_chapter": {
+    "Chương 1: Mở đầu": {
+      "count": 4,
+      "accuracy": 1.0
+    },
+    "Chương 2: Cơ sở kỹ thuật": {
+      "count": 5,
+      "accuracy": 1.0
+    },
+    "Chương 3: Các thành phần hệ thống mạng": {
+      "count": 1,
+      "accuracy": 1.0
+    }
+  }
+}

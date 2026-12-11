@@ -1,0 +1,15 @@
+# Ignore prep/dev artifacts from Docker build context
+tools/
+work/
+tests/
+eval/
+*.pdf
+*.tar.gz
+*.sha256
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+.venv/
+venv/
+.env

@@ -1,0 +1,244 @@
+"""Answering logic for single, multi, true/false, and calculation questions."""
+
+from __future__ import annotations
+
+import re
+import time
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from .config import Settings
+from .llm_engine import LLMEngine
+from .sandbox import match_numeric_to_option, run_python_sandbox
+
+
+def format_contexts(contexts: Sequence[Dict[str, Any]], max_chars: int = 5500) -> str:
+    """Format retrieved chunks with page numbers while staying within token/char budget."""
+    parts: List[str] = []
+    total = 0
+    for c in contexts:
+        page = c.get("page_start") or c.get("page") or "?"
+        text = str(c.get("text", "")).strip()
+        if not text:
+            continue
+        block = f"[Trang {page}] {text}"
+        if total + len(block) > max_chars and parts:
+            break
+        parts.append(block)
+        total += len(block)
+    return "\n\n".join(parts)
+
+
+def format_options(options: Optional[Dict[str, str]]) -> str:
+    return "\n".join(f"{key}) {text}" for key, text in (options or {}).items())
+
+
+def single_prompt(question: str, options: Dict[str, str], context: str) -> str:
+    return (
+        f"Tài liệu:\n{context}\n\n"
+        f"Câu hỏi: {question}\n{format_options(options)}\n"
+        "Chỉ trả lời bằng một chữ cái của đáp án đúng.\nĐáp án:"
+    )
+
+
+def multi_prompt(question: str, statement: str, context: str) -> str:
+    return (
+        f"Tài liệu:\n{context}\n\n"
+        f"Câu hỏi: {question}\n"
+        f"Nhận định: {statement}\n"
+        "Dựa vào tài liệu, nhận định trên có đúng với câu hỏi không? "
+        "Chỉ trả lời Y (đúng) hoặc N (sai).\nTrả lời:"
+    )
+
+
+def tf_prompt(statement: str, context: str) -> str:
+    return (
+        f"Tài liệu:\n{context}\n\n"
+        "Câu hỏi: Đánh giá tính đúng/sai của nhận định sau.\n"
+        f"Nhận định: {statement}\n"
+        "Dựa vào tài liệu, nhận định trên đúng hay sai? "
+        "Chỉ trả lời Y (Đúng) hoặc N (Sai).\nTrả lời:"
+    )
+
+
+def calc_prompt(question: str, options: Optional[Dict[str, str]], context: str) -> str:
+    return (
+        f"Tài liệu:\n{context}\n\n"
+        f"Bài toán: {question}\n{format_options(options)}\n\n"
+        "Hãy viết đoạn code Python ngắn (chỉ dùng thư viện chuẩn math) tính đáp số và gán vào biến `result` "
+        "(quy đổi cùng đơn vị với các phương án nếu có). Chỉ xuất code trong khối ```python ... ```."
+    )
+
+
+def _extract_code_block(text: str) -> str:
+    m = re.search(r"```(?:python)?\s*(.*?)```", text, re.S | re.I)
+    if m:
+        return m.group(1).strip()
+    lines = [
+        ln
+        for ln in text.splitlines()
+        if ln.strip() and not ln.strip().startswith(("#", "Giải", "Đáp án", "Bước"))
+    ]
+    return "\n".join(lines).strip()
+
+
+def _extract_letter(text: str, valid_keys: Sequence[str]) -> Optional[str]:
+    keys_pat = "|".join(re.escape(k) for k in valid_keys)
+    patterns = [
+        rf"(?:Đáp án|Kết quả|Chọn)\s*[:\-]?\s*\**({keys_pat})\b",
+        rf"\b({keys_pat})\b\s*$",
+    ]
+    for pat in patterns:
+        m = re.search(pat, text.strip(), re.I | re.M)
+        if m:
+            cand = m.group(1).upper()
+            for k in valid_keys:
+                if k.upper() == cand:
+                    return k
+    return None
+
+
+def answer_single(
+    llm: LLMEngine,
+    settings: Settings,
+    question: str,
+    options: Dict[str, str],
+    contexts: Sequence[Dict[str, Any]],
+    expand_ctx_fn: Optional[Callable[[], Sequence[Dict[str, Any]]]] = None,
+    deadline: Optional[float] = None,
+) -> Tuple[List[str], float]:
+    """One-pass constrained logprob scoring for single-choice questions, with low-margin retry."""
+    keys = list(options.keys()) if options else ["A", "B", "C", "D"]
+    ctx_str = format_contexts(contexts)
+    prompt = llm.format_chat(single_prompt(question, options, ctx_str), enable_thinking=False)
+    probs = llm.score_choices_batch([prompt], keys)[0]
+    ranked = sorted(probs.items(), key=lambda kv: kv[1], reverse=True)
+    best_k, best_p = ranked[0]
+    second_p = ranked[1][1] if len(ranked) > 1 else 0.0
+
+    # Low-confidence tie-breaker when time budget allows
+    if (
+        (best_p - second_p) < settings.single_low_conf_margin
+        and deadline is not None
+        and (deadline - time.time()) > 15.0
+        and llm.mode != "mock"
+    ):
+        if expand_ctx_fn is not None:
+            wider_ctx = expand_ctx_fn()
+            ctx_str2 = format_contexts(wider_ctx, max_chars=7000)
+            user2 = single_prompt(question, options, ctx_str2)
+            probs2 = llm.score_choices_batch([llm.format_chat(user2, enable_thinking=False)], keys)[0]
+            ranked2 = sorted(probs2.items(), key=lambda kv: kv[1], reverse=True)
+            if ranked2[0][1] > best_p:
+                return [ranked2[0][0]], round(float(ranked2[0][1]), 4)
+
+        think_prompt = llm.format_chat(
+            f"Tài liệu:\n{ctx_str}\n\nCâu hỏi: {question}\n{format_options(options)}\n"
+            "Phân tích ngắn gọn rồi kết luận bằng dòng: Đáp án: <chữ cái>",
+            enable_thinking=True,
+        )
+        gen = llm.generate_text(think_prompt, max_tokens=256, temperature=0.0)
+        picked = _extract_letter(gen, keys)
+        if picked:
+            return [picked], round(float(probs.get(picked, best_p)), 4)
+
+    return [best_k], round(float(best_p), 4)
+
+
+def answer_multi(
+    llm: LLMEngine,
+    settings: Settings,
+    question: str,
+    options: Dict[str, str],
+    contexts: Sequence[Dict[str, Any]],
+) -> Tuple[List[str], float]:
+    """Batch independent Y/N logprob verification for each option in multi-select questions."""
+    if not options:
+        return [], 0.0
+    ctx_str = format_contexts(contexts)
+    keys = list(options.keys())
+    prompts = [llm.format_chat(multi_prompt(question, options[k], ctx_str), enable_thinking=False) for k in keys]
+
+    dists = llm.score_choices_batch(prompts, ["Y", "N"])
+    selected: List[str] = []
+    p_yes_map: Dict[str, float] = {}
+    for k, dist in zip(keys, dists):
+        p_y = float(dist.get("Y", 0.5))
+        p_yes_map[k] = p_y
+        if p_y >= settings.multi_threshold:
+            selected.append(k)
+
+    if not selected:
+        best_k = max(p_yes_map, key=lambda k: p_yes_map[k])
+        selected = [best_k]
+
+    confs = [p_yes_map[k] for k in selected]
+    avg_conf = sum(confs) / float(len(confs)) if confs else 0.5
+    return selected, round(avg_conf, 4)
+
+
+def answer_tf(
+    llm: LLMEngine,
+    question: str,
+    options: Optional[Dict[str, str]],
+    contexts: Sequence[Dict[str, Any]],
+) -> Tuple[List[str], float]:
+    """Single-pass Y/N logprob evaluation for True/False statements."""
+    ctx_str = format_contexts(contexts)
+    prompt = llm.format_chat(tf_prompt(question, ctx_str), enable_thinking=False)
+    dist = llm.score_choices_batch([prompt], ["Y", "N"])[0]
+    p_y = float(dist.get("Y", 0.5))
+    is_true = p_y >= 0.5
+    conf = p_y if is_true else float(dist.get("N", 1.0 - p_y))
+
+    if options:
+        for k, v in options.items():
+            low = str(v).strip().lower()
+            if is_true and low in {"đúng", "true", "yes"}:
+                return [k], round(conf, 4)
+            if not is_true and low in {"sai", "false", "no"}:
+                return [k], round(conf, 4)
+    return ["Đúng" if is_true else "Sai"], round(conf, 4)
+
+
+def answer_calc(
+    llm: LLMEngine,
+    settings: Settings,
+    question: str,
+    options: Optional[Dict[str, str]],
+    contexts: Sequence[Dict[str, Any]],
+    deadline: float,
+) -> Tuple[List[str], float]:
+    """Solve calculation questions by generating sandboxed Python code, then matching options."""
+    ctx_str = format_contexts(contexts)
+    code_prompt = llm.format_chat(calc_prompt(question, options, ctx_str), enable_thinking=False)
+
+    remaining = deadline - time.time()
+    if remaining > 5.0 and llm.mode != "mock":
+        raw_code_reply = llm.generate_text(code_prompt, max_tokens=384, temperature=0.0)
+        code = _extract_code_block(raw_code_reply)
+        if code:
+            sb_timeout = min(settings.calc_timeout_s, max(1.0, deadline - time.time() - 2.0))
+            sb_res = run_python_sandbox(code, timeout_s=sb_timeout)
+            if sb_res.ok and sb_res.value is not None:
+                if options:
+                    matched_k, conf = match_numeric_to_option(sb_res.value, options)
+                    if matched_k is not None:
+                        return [matched_k], conf
+                else:
+                    return [str(round(sb_res.value, 6))], 0.85
+
+        # Thinking fallback within remaining budget
+        if (deadline - time.time()) > 12.0 and options:
+            think_prompt = llm.format_chat(
+                f"Tài liệu:\n{ctx_str}\n\nCâu hỏi tính toán: {question}\n{format_options(options)}\n"
+                "Tính từng bước (chú ý đơn vị), cuối cùng ghi rõ: Đáp án: <chữ cái>",
+                enable_thinking=True,
+            )
+            gen = llm.generate_text(think_prompt, max_tokens=512, temperature=0.0)
+            picked = _extract_letter(gen, list(options.keys()))
+            if picked:
+                return [picked], 0.72
+
+    if options:
+        return answer_single(llm, settings, question, options, contexts)
+    return ["0"], 0.1

@@ -1,0 +1,52 @@
+{
+  "llm_backend": "llamacpp",
+  "model": "Qwen/Qwen3-4B-GGUF Q4_K_M",
+  "adapter": "models\\adapters\\ai4i_qwen3_lora.gguf",
+  "adapter_sha256": "06bc0719655fd010990599ee0ca3caf435846137bfc11fddd97c9c417c24f219",
+  "kernel_version": "datqg0/ai4i-qwen3-qlora/1",
+  "device": "GTX 1650 Vulkan",
+  "max_model_len": 2048,
+  "retrieval": "bm25",
+  "single_low_conf_margin": 0,
+  "total": 10,
+  "accuracy": 1.0,
+  "hit_at_k": 1.0,
+  "latency_p50_ms": 2616.0,
+  "latency_p95_ms": 7581.0,
+  "by_type": {
+    "calc": {
+      "count": 1,
+      "accuracy": 1.0,
+      "p95_ms": 7581.0
+    },
+    "multi": {
+      "count": 2,
+      "accuracy": 1.0,
+      "p95_ms": 4080.0
+    },
+    "single": {
+      "count": 5,
+      "accuracy": 1.0,
+      "p95_ms": 2792.0
+    },
+    "tf": {
+      "count": 2,
+      "accuracy": 1.0,
+      "p95_ms": 2839.0
+    }
+  },
+  "by_chapter": {
+    "Chương 1: Mở đầu": {
+      "count": 4,
+      "accuracy": 1.0
+    },
+    "Chương 2: Cơ sở kỹ thuật": {
+      "count": 5,
+      "accuracy": 1.0
+    },
+    "Chương 3: Các thành phần hệ thống mạng": {
+      "count": 1,
+      "accuracy": 1.0
+    }
+  }
+}

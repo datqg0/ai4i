@@ -1,0 +1,62 @@
+{
+  "model": "Qwen/Qwen3-4B Q4_K_M",
+  "adapter": "ai4i_qwen3_lora.gguf",
+  "device": "GTX 1650 Vulkan",
+  "ocr": "Tesseract vie",
+  "vlm": false,
+  "total": 20,
+  "accuracy": 0.6,
+  "hit_at_k": 0.5,
+  "latency_p50_ms": 2683.0,
+  "latency_p95_ms": 4738.0,
+  "by_type": {
+    "calc": {
+      "count": 1,
+      "accuracy": 1.0,
+      "p95_ms": 4738.0
+    },
+    "multi": {
+      "count": 3,
+      "accuracy": 0.3333,
+      "p95_ms": 4820.0
+    },
+    "single": {
+      "count": 14,
+      "accuracy": 0.6429,
+      "p95_ms": 4027.0
+    },
+    "tf": {
+      "count": 2,
+      "accuracy": 0.5,
+      "p95_ms": 2688.0
+    }
+  },
+  "by_chapter": {
+    "Chương 2: Cơ sở kỹ thuật": {
+      "count": 14,
+      "accuracy": 0.7143
+    },
+    "Chương 3: Các thành phần hệ thống mạng": {
+      "count": 6,
+      "accuracy": 0.3333
+    }
+  },
+  "by_image_case": {
+    "diagram": {
+      "count": 10,
+      "accuracy": 0.4
+    },
+    "options": {
+      "count": 4,
+      "accuracy": 0.75
+    },
+    "question_clean": {
+      "count": 3,
+      "accuracy": 0.6667
+    },
+    "question_noisy": {
+      "count": 3,
+      "accuracy": 1.0
+    }
+  }
+}

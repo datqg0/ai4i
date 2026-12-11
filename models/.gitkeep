@@ -1,0 +1,5 @@
+# Place downloaded inference weights here:
+#   models/llm/     (e.g. Qwen3-4B)
+#   models/embed/   (e.g. bge-m3)
+#   models/rerank/  (e.g. bge-reranker-v2-m3)
+#   models/ocr/     (optional PaddleOCR weights)
