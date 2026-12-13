@@ -328,7 +328,21 @@ async function attachFiles(files) {
 
 function parseQuestion(text, type) {
   if (type === "chat") return { question: text, type };
-  const candidates = [...text.matchAll(/^[ \t]*([A-H])[.)：:][ \t]+(?=\S)/gim)];
+  let candidates = [...text.matchAll(/^[ \t]*([A-H])[.)：:][ \t]+(?=\S)/gim)];
+  if (candidates.length <= 1) {
+    const inline = [...text.matchAll(/(?:^|[\s?;:])([A-H])[.)][ \t]+(?=\S)/g)];
+    const seq = [];
+    for (const m of inline) {
+      const expected = String.fromCharCode(65 + seq.length);
+      if (m[1] === expected) seq.push(m);
+    }
+    if (seq.length >= 2) {
+      candidates = seq.map((m) => {
+        const leading = m[0].length - m[0].trimStart().length;
+        return Object.assign([m[0].slice(leading), m[1]], { index: m.index + leading });
+      });
+    }
+  }
   const options = Object.fromEntries(candidates.map((match, index) => {
     const start = match.index + match[0].length;
     const end = candidates[index + 1]?.index ?? text.length;

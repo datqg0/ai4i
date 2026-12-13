@@ -13,6 +13,9 @@ from .sandbox import match_numeric_to_option, run_python_sandbox
 
 def context_char_budget(settings: Settings) -> int:
     """Scale character budget safely for small (2048), medium (4096), and large (8192+) contexts."""
+    override = int(getattr(settings, "context_char_budget_override", 0) or 0)
+    if override > 0:
+        return override
     if settings.max_model_len <= 2048:
         return 3400
     if settings.max_model_len <= 4096:
@@ -196,7 +199,8 @@ def answer_single(
                 "Đối chiếu từng phương án với tài liệu, phân tích ngắn gọn rồi kết luận đúng 1 dòng cuối: Đáp án: <chữ cái>",
                 enable_thinking=True,
             )
-            gen = llm.generate_text(think_prompt, max_tokens=512, temperature=0.0)
+            think_toks = int(getattr(settings, "think_max_tokens", 384) or 384)
+            gen = llm.generate_text(think_prompt, max_tokens=max(256, think_toks), temperature=0.0)
             picked = _extract_letter(gen, keys)
             if picked:
                 return [picked], round(float(max(probs.get(picked, best_p), best_p)), 4)
@@ -241,7 +245,8 @@ def answer_multi(
                 )
                 for k in borderline_keys
             ]
-            gens = llm.generate_text_batch(v_prompts, max_tokens=384, temperature=0.0)
+            think_toks = int(getattr(settings, "think_max_tokens", 384) or 384)
+            gens = llm.generate_text_batch(v_prompts, max_tokens=think_toks, temperature=0.0)
             for k, gen in zip(borderline_keys, gens):
                 p_y = p_yes_map[k]
                 verdict = _extract_yn(gen)
@@ -291,7 +296,8 @@ def answer_tf(
             "Nếu có dù chỉ 1 ý sai thì kết luận N. Dòng cuối ghi rõ: Kết luận: Y hoặc Kết luận: N",
             enable_thinking=True,
         )
-        gen = llm.generate_text(atomic_prompt, max_tokens=384, temperature=0.0)
+        think_toks = int(getattr(settings, "think_max_tokens", 384) or 384)
+        gen = llm.generate_text(atomic_prompt, max_tokens=think_toks, temperature=0.0)
         verdict = _extract_yn(gen)
         if verdict == "Y":
             is_true = True
@@ -340,7 +346,7 @@ def answer_calc(
                     "và viết lại đoạn code Python hoàn chỉnh gán biến `result` trong khối ```python ... ```."
                 )
                 prompt = llm.format_chat(retry_user, enable_thinking=True)
-                max_toks = 768
+                max_toks = max(384, min(768, int(getattr(settings, "think_max_tokens", 384) or 384) * 2))
 
             raw_code_reply = llm.generate_text(prompt, max_tokens=max_toks, temperature=0.0)
             code = _extract_code_block(raw_code_reply)

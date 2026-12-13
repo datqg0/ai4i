@@ -23,7 +23,22 @@ SYMBOLIC_FORMULA_RE = re.compile(
 MULTI_RE = re.compile(
     r"(chọn\s+(tất cả|các|nhiều)|những\s+(phát biểu|đáp án|nhận định|khẳng định|"
     r"hệ thống|giao thức|thiết bị|phương pháp|công nghệ|chuẩn|đặc điểm|loại|yếu tố|dịch vụ|khối|lớp)\s+nào|"
-    r"các\s+(phát biểu|đáp án|nhận định|giao thức|hệ thống)\s+(nào\s+)?đúng|nhiều đáp án)",
+    r"các\s+(phát biểu|đáp án|nhận định|khẳng định|ý|mệnh đề|giao thức|hệ thống)\s+(nào\s+)?(?:sau\s+đây\s+)?đúng|nhiều đáp án)",
+    re.IGNORECASE | re.UNICODE,
+)
+
+PROTOCOL_OR_REF_ID_RE = re.compile(
+    r"\b(?:RS-?\s*\d{3}|EIA-?\s*\d{3}|TIA-?\s*\d{3}|"
+    r"\d{2,4}BASE-[A-Z0-9]+|IEEE\s*802(?:\.\d+[a-z]?)?|"
+    r"IEC\s*\d+(?:-\d+)*|ISO(?:/IEC)?\s*\d+(?:-\d+)*|EN\s*\d+|DIN\s*\d+|"
+    r"CAN\s*2\.0[AB]?|OSI\s*7|TCP/IP|Class\s*[12]|Loại\s*[12]|"
+    r"(?:Hình|Bảng|Chương|Mục|Trang|Tầng|Lớp|Cổng|bít|bit)\s*\d+(?:\.\d+)?)\b",
+    re.IGNORECASE | re.UNICODE,
+)
+
+EXPLICIT_CALC_INTENT_RE = re.compile(
+    r"\b(tính|tỷ\s*số|tỉ\s*số|giới\s*hạn\s*lý\s*thuyết|thời\s*gian\s*(?:lan\s*truyền|truyền|bit)|"
+    r"chu\s*kỳ\s*bit|hiệu\s*suất|cần\s*đạt|bao\s*nhiêu\s*(?:bit|byte|µs|us|ms|ns|s|m|km|hz|khz|mhz|bps|kbps|mbps))\b",
     re.IGNORECASE | re.UNICODE,
 )
 
@@ -57,16 +72,18 @@ def route(
     if (TF_RE.search(q) and _is_tf_options(options)) or (options and _is_tf_options(options)):
         return "tf"
 
-    # Guard pure symbolic formula questions (no numeric inputs in the question itself)
-    q_has_digit = bool(re.search(r"\d", q))
+    # Strip protocol/standard/reference IDs so spec lookups (e.g. "RS-485 có tốc độ tối đa bao nhiêu?") stay 'single'
+    q_clean = PROTOCOL_OR_REF_ID_RE.sub(" ", q)
+    q_has_digit = bool(re.search(r"\d", q_clean))
     if SYMBOLIC_FORMULA_RE.search(q) and not q_has_digit:
         return "single"
 
-    # Calc questions either mention explicit calculation intent with numbers, or combine calc keywords + options with numeric units
-    has_digit = q_has_digit
-    if not has_digit and options:
-        opt_text = " ".join(str(v) for v in options.values())
-        has_digit = bool(re.search(r"\d+\s*(m|km|ms|µs|us|s|kbps|mbps|bps|bit/s|baud|%|hz|khz|mhz)", opt_text, re.I))
-    if CALC_RE.search(q) and has_digit:
+    # Require actual numeric inputs in the question body (after stripping protocol IDs),
+    # or explicit calc intent when options also carry numeric units.
+    if CALC_RE.search(q_clean) and q_has_digit:
         return "calc"
+    if EXPLICIT_CALC_INTENT_RE.search(q_clean) and q_has_digit and options:
+        opt_text = " ".join(str(v) for v in options.values())
+        if re.search(r"\d+\s*(m|km|ms|µs|us|ns|s|kbps|mbps|bps|bit/s|baud|%|hz|khz|mhz)", opt_text, re.I):
+            return "calc"
     return "single"

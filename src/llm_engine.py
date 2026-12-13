@@ -275,6 +275,32 @@ class LLMEngine:
         token_ids = [self._tokenizer.encode(c, add_special_tokens=False)[0] for c in choice_tokens]
         results: List[Dict[str, float]] = []
         device = next(self._hf_model.parameters()).device
+        if len(prompts) > 1 and (
+            getattr(self._tokenizer, "pad_token_id", None) is not None
+            or getattr(self._tokenizer, "eos_token_id", None) is not None
+        ):
+            orig_side = getattr(self._tokenizer, "padding_side", "right")
+            orig_pad_id = getattr(self._tokenizer, "pad_token_id", None)
+            try:
+                self._tokenizer.padding_side = "left"
+                if orig_pad_id is None:
+                    self._tokenizer.pad_token_id = self._tokenizer.eos_token_id
+                with torch.no_grad():
+                    enc = self._tokenizer(list(prompts), padding=True, return_tensors="pt").to(device)
+                    logits_batch = self._hf_model(**enc).logits[:, -1, :]
+                    for i in range(len(prompts)):
+                        raw = {c: float(logits_batch[i, tid].item()) for c, tid in zip(choice_tokens, token_ids)}
+                        results.append(_softmax_dict(raw))
+                return results
+            except RuntimeError:
+                results.clear()
+            finally:
+                self._tokenizer.padding_side = orig_side
+                if orig_pad_id is None:
+                    try:
+                        self._tokenizer.pad_token_id = None
+                    except Exception:
+                        pass
         with torch.no_grad():
             for p in prompts:
                 enc = self._tokenizer(p, return_tensors="pt").to(device)

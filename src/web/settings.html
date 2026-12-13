@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI4I | Cài đặt hệ thống &amp; Cache</title>
+  <link rel="icon" href="/ui/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/ui/styles.css">
+  <link rel="stylesheet" href="/ui/settings.css">
+  <script type="module" src="/ui/settings.js"></script>
+</head>
+<body class="settings-page">
+  <header class="settings-topbar">
+    <div class="settings-topbar-inner">
+      <div class="settings-nav-left">
+        <a class="back-link" href="/">← Quay lại hỏi đáp</a>
+        <div class="settings-title-group">
+          <h1>Cài đặt hệ thống &amp; Cache</h1>
+          <p class="settings-subtitle">Tinh chỉnh truy xuất, suy luận và quản lý Cache 3 tầng không cần khởi động lại</p>
+        </div>
+      </div>
+      <div class="settings-nav-right">
+        <span class="fp-chip" title="Mã cấu hình tầng Truy xuất">Retrieval: <code id="fp-retrieval">...</code></span>
+        <span class="fp-chip" title="Mã cấu hình tầng Đáp án">Answer: <code id="fp-answer">...</code></span>
+        <div id="conn-badge" class="connection"><span class="status-dot"></span><span id="conn-text">Đang tải...</span></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="settings-main">
+    <div id="toast" class="toast" role="status" hidden></div>
+    <div id="readonly-banner" class="readonly-banner" hidden>
+      Chế độ chỉ đọc (<code>AI4I_SETTINGS_READONLY=1</code>) đang bật — không thể lưu thay đổi cấu hình qua web.
+    </div>
+
+    <!-- Section 1: Presets -->
+    <section class="card" aria-labelledby="sec-presets">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-presets">1. Chế độ nhanh (Presets 1-click)</h2>
+          <p>Áp dụng ngay bộ cấu hình tối ưu theo tốc độ hoặc độ chính xác; ngăn cache tự động tách theo từng chế độ.</p>
+        </div>
+      </div>
+      <div id="presets-grid" class="presets-grid"></div>
+    </section>
+
+    <!-- Section 2: Retrieval -->
+    <section class="card" aria-labelledby="sec-retrieval">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-retrieval">2. Truy xuất tài liệu (Retrieval)</h2>
+          <p>Đổi các tham số này sẽ chuyển sang ngăn Retrieval Cache tương ứng (tầng Embed Vector vẫn được tái sử dụng).</p>
+        </div>
+        <div id="cap-retrieval" class="cap-row"></div>
+      </div>
+      <div id="group-retrieval" class="fields-grid"></div>
+    </section>
+
+    <!-- Section 3: Answering & Chat -->
+    <section class="card" aria-labelledby="sec-answering">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-answering">3. Suy luận, Chấm đáp án &amp; Web Chat</h2>
+          <p>Đổi các tham số này vẫn <strong>tái sử dụng 100% kết quả Retrieval Cache</strong>, chỉ tách ngăn Answer Cache.</p>
+        </div>
+      </div>
+      <div id="group-answering" class="fields-grid"></div>
+    </section>
+
+    <!-- Section 4: Vision & OCR -->
+    <section class="card" aria-labelledby="sec-vision">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-vision">4. Hình ảnh, OCR &amp; VLM</h2>
+          <p>Cấu hình đọc ảnh đề bài, sửa chính tả thuật ngữ và nhận diện sơ đồ giáo trình.</p>
+        </div>
+        <div id="cap-vision" class="cap-row"></div>
+      </div>
+      <div id="group-vision" class="fields-grid"></div>
+    </section>
+
+    <!-- Section 5: 3-Layer Cache & Prewarm -->
+    <section class="card" aria-labelledby="sec-cache">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-cache">5. Cache 3 tầng &amp; Pre-warm lúc khởi động</h2>
+          <p>Tự nạp cache bền vững từ SQLite khi khởi động; đổi setting tự chuyển ngăn cache để không phải truy vấn lại.</p>
+        </div>
+        <span id="cache-db-pill" class="cap-pill">SQLite: ...</span>
+      </div>
+
+      <div id="cache-stats-grid" class="cache-stats-grid"></div>
+
+      <div class="prewarm-box">
+        <div class="prewarm-info">
+          <strong>Trạng thái Pre-warm:</strong>
+          <span id="prewarm-summary">Chưa chạy</span>
+        </div>
+        <div class="cache-actions">
+          <button type="button" class="btn btn-primary" id="btn-prewarm">Pre-warm ngay</button>
+          <button type="button" class="btn" id="btn-clear-current">Xóa cache cấu hình này</button>
+          <button type="button" class="btn btn-danger" id="btn-clear-all">Xóa toàn bộ cache</button>
+          <button type="button" class="btn" id="btn-export">Xuất JSON</button>
+          <label class="btn file-btn">
+            Nhập JSON
+            <input type="file" id="import-file" accept="application/json,.json" hidden>
+          </label>
+        </div>
+      </div>
+
+      <div id="group-cache" class="fields-grid" style="margin-top: 16px;"></div>
+    </section>
+
+    <!-- Section 6: Readonly startup config -->
+    <section class="card" aria-labelledby="sec-readonly">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-readonly">6. Thông số khởi động</h2>
+          <p>Các tham số gắn với trọng số nạp vào GPU/CPU — cần khởi động lại server nếu muốn thay đổi.</p>
+        </div>
+        <span class="restart-badge">Cần khởi động lại</span>
+      </div>
+      <div id="readonly-grid" class="readonly-grid"></div>
+    </section>
+  </main>
+
+  <footer class="action-bar">
+    <div class="action-bar-inner">
+      <div class="dirty-indicator" id="dirty-indicator">Đã đồng bộ với server</div>
+      <div class="action-buttons">
+        <button type="button" class="btn" id="btn-reset">Khôi phục mặc định</button>
+        <button type="button" class="btn" id="btn-discard" disabled>Hoàn tác</button>
+        <button type="button" class="btn btn-primary" id="btn-save">Lưu &amp; Áp dụng ngay</button>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

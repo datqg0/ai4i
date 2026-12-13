@@ -27,3 +27,22 @@ def test_route_calc():
 def test_route_single_default():
     q = "Chuẩn mạng nào sau đây sử dụng cấu trúc mạng hình sao và cáp xoắn cặp?"
     assert route(q, {"A": "10BASE-T", "B": "10BASE2", "C": "10BASE5", "D": "Token Ring"}) == "single"
+
+
+def test_route_spec_lookups_with_protocol_digits_stay_single():
+    assert route(
+        "Chuẩn RS-485 hỗ trợ tốc độ truyền tối đa bao nhiêu?",
+        {"A": "10 Mbps", "B": "1 Mbps", "C": "115.2 kbps", "D": "100 Mbps"},
+    ) == "single"
+    assert route(
+        "Chiều dài cáp tối đa của chuẩn 10BASE-T là bao nhiêu?",
+        {"A": "100 m", "B": "185 m", "C": "500 m", "D": "2000 m"},
+    ) == "single"
+    assert route(
+        "Chuẩn IEEE 802.3u tương ứng với tốc độ truyền nào?",
+        {"A": "10 Mbps", "B": "100 Mbps", "C": "1 Gbps", "D": "10 Gbps"},
+    ) == "single"
+    assert route(
+        "Trong dạng sóng FSK trên hình, đoạn bít 0 có tần số thế nào so với đoạn bít 1?",
+        {"A": "Cao hơn", "B": "Thấp hơn", "C": "Bằng nhau", "D": "Không đổi"},
+    ) == "single"

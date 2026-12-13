@@ -105,6 +105,25 @@ p, h1, h2, h3 { margin: 0; }
 .chat-item:hover, .chat-item[aria-current="page"] { background: #dfe9e1; }
 .chat-item .icon { width: 15px; height: 15px; color: var(--muted); }
 .chat-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-footer {
+  display: grid;
+  gap: 8px;
+}
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid #d5dfd7;
+  border-radius: 10px;
+  background: #f6faf6;
+  color: var(--accent-dark);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.sidebar-link:hover, .sidebar-link:focus-visible { background: var(--accent-soft); }
+.sidebar-link .icon { width: 16px; height: 16px; color: var(--accent); }
 .library {
   display: flex;
   align-items: center;

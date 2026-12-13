@@ -128,3 +128,54 @@ def test_text_queries_prefer_text_chunks_over_figures():
     ret = HybridRetriever(settings, chunks=chunks)
     hits = ret.retrieve("Cấu hình RS-485 bốn dây dùng hai cặp dây và điện trở kết thúc", qtype="tf", k=1)
     assert [c["chunk_id"] for c in hits] == ["p-110-01"]
+
+
+def test_rerank_with_options_toggle(tmp_path):
+    chunks = _sample_chunks()
+    captured_pairs = []
+
+    class StubReranker:
+        available = True
+
+        def score_pairs(self, pairs):
+            captured_pairs.append(pairs)
+            return [0.9 - 0.1 * i for i in range(len(pairs))]
+
+    settings_on = Settings(
+        backend="mock",
+        models_dir=tmp_path,
+        embed_backend="none",
+        rerank_enabled=False,
+        rerank_with_options=True,
+    )
+    ret_on = HybridRetriever(settings_on, chunks=chunks)
+    ret_on.settings.rerank_enabled = True
+    ret_on.reranker = StubReranker()
+    ret_on.retrieve(
+        "Phát biểu nào sau đây đúng?",
+        options={"A": "10BASE-T dùng cáp xoắn cặp", "B": "PROFIBUS-DP dùng RS-485 tốc độ 12 Mbit/s"},
+        qtype="single",
+        k=2,
+    )
+    assert captured_pairs
+    assert "10BASE-T dùng cáp xoắn cặp" in captured_pairs[0][0][0]
+
+    captured_pairs.clear()
+    settings_off = Settings(
+        backend="mock",
+        models_dir=tmp_path,
+        embed_backend="none",
+        rerank_enabled=False,
+        rerank_with_options=False,
+    )
+    ret_off = HybridRetriever(settings_off, chunks=chunks)
+    ret_off.settings.rerank_enabled = True
+    ret_off.reranker = StubReranker()
+    ret_off.retrieve(
+        "Phát biểu nào sau đây đúng?",
+        options={"A": "10BASE-T dùng cáp xoắn cặp", "B": "PROFIBUS-DP dùng RS-485 tốc độ 12 Mbit/s"},
+        qtype="single",
+        k=2,
+    )
+    assert captured_pairs
+    assert captured_pairs[0][0][0] == "Phát biểu nào sau đây đúng?"

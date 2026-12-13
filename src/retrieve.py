@@ -190,10 +190,17 @@ def _build_bm25(tokenized_docs: Sequence[List[str]]) -> Any:
 class HybridRetriever:
     """Combines accented + unaccented BM25, FAISS dense search, RRF, and cross-encoder reranking."""
 
-    def __init__(self, settings: Settings, chunks: Optional[List[Dict[str, Any]]] = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        chunks: Optional[List[Dict[str, Any]]] = None,
+        cache_store: Optional[Any] = None,
+    ) -> None:
         self.settings = settings
+        self.cache_store = cache_store
         self.chunks: List[Dict[str, Any]] = []
         self._chunk_pos: Dict[str, int] = {}
+        self.corpus_signature: str = "empty"
         self.glossary: Dict[str, Any] = {}
         self.glossary_terms: List[str] = []
 
@@ -211,6 +218,34 @@ class HybridRetriever:
             self.load_from_chunks(chunks)
         else:
             self.load_from_disk(settings.index_dir)
+
+    def ensure_embedder(self) -> bool:
+        """Lazily initialize the dense embedder if enabled at runtime and weights exist."""
+        if self.embedder.available:
+            return True
+        if self.settings.backend == "mock":
+            return False
+        if (self.settings.embed_dir / "config.json").exists():
+            self.embedder = DenseEmbedder(self.settings.embed_dir, backend="auto")
+        return self.embedder.available
+
+    def ensure_reranker(self) -> bool:
+        """Lazily initialize the cross-encoder reranker if enabled at runtime and weights exist."""
+        if self.reranker.available:
+            return True
+        if self.settings.backend == "mock":
+            return False
+        if (self.settings.rerank_dir / "config.json").exists():
+            self.reranker = CrossReranker(self.settings.rerank_dir, enabled=True)
+        return self.reranker.available
+
+    @staticmethod
+    def _compute_corpus_signature(chunks: Sequence[Dict[str, Any]]) -> str:
+        if not chunks:
+            return "empty"
+        first_id = str(chunks[0].get("chunk_id") or chunks[0].get("id") or "")
+        last_id = str(chunks[-1].get("chunk_id") or chunks[-1].get("id") or "")
+        return f"{len(chunks)}:{first_id}:{last_id}"
 
     def load_from_disk(self, index_dir: Path) -> None:
         chunks_path = index_dir / "chunks.jsonl"
@@ -249,6 +284,7 @@ class HybridRetriever:
         self._chunk_pos = {
             str(c.get("chunk_id") or c.get("id") or i): i for i, c in enumerate(self.chunks)
         }
+        self.corpus_signature = self._compute_corpus_signature(self.chunks)
 
         faiss_path = index_dir / "faiss.index"
         if faiss is not None and faiss_path.exists():
@@ -269,6 +305,9 @@ class HybridRetriever:
         self._chunk_pos = {
             str(c.get("chunk_id") or c.get("id") or i): i for i, c in enumerate(self.chunks)
         }
+        self.corpus_signature = self._compute_corpus_signature(self.chunks)
+        self.bm25_no_d2q_exact = None
+        self.bm25_no_d2q_folded = None
         if glossary:
             self.glossary = glossary
             self.glossary_terms = self._extract_glossary_terms(glossary)
@@ -355,7 +394,7 @@ class HybridRetriever:
     def _dense_search_batch(self, queries: Sequence[str], top_k: int) -> List[List[Tuple[int, float]]]:
         if not queries:
             return []
-        if not self.chunks or not self.embedder.available:
+        if not self.chunks or (self.faiss_index is None and self.embeddings is None):
             return [[] for _ in queries]
 
         unique_queries: List[str] = []
@@ -367,22 +406,41 @@ class HybridRetriever:
         if not unique_queries:
             return [[] for _ in queries]
 
-        q_vecs = self.embedder.encode(unique_queries)
-        if q_vecs is None:
+        cached_vecs: List[Optional[np.ndarray]] = [
+            self.cache_store.get_embed(q) if self.cache_store is not None else None
+            for q in unique_queries
+        ]
+        missing_idxs = [i for i, v in enumerate(cached_vecs) if v is None]
+        if missing_idxs:
+            if not self.embedder.available:
+                if all(v is None for v in cached_vecs):
+                    return [[] for _ in queries]
+            else:
+                missing_queries = [unique_queries[i] for i in missing_idxs]
+                encoded = self.embedder.encode(missing_queries)
+                if encoded is not None:
+                    for idx, vec in zip(missing_idxs, encoded):
+                        cached_vecs[idx] = vec
+                        if self.cache_store is not None:
+                            self.cache_store.put_embed(unique_queries[idx], vec)
+
+        valid_pairs = [(i, v) for i, v in enumerate(cached_vecs) if v is not None]
+        if not valid_pairs:
             return [[] for _ in queries]
 
-        unique_hits: List[List[Tuple[int, float]]] = []
+        q_vecs = np.stack([v for _, v in valid_pairs], axis=0).astype(np.float32)
+        unique_hits: List[List[Tuple[int, float]]] = [[] for _ in unique_queries]
         if self.faiss_index is not None:
             k = min(top_k, len(self.chunks))
             sims, idxs = self.faiss_index.search(q_vecs, k)
-            for row_idxs, row_sims in zip(idxs, sims):
-                unique_hits.append([(int(i), float(s)) for i, s in zip(row_idxs, row_sims) if i >= 0])
+            for (u_i, _), row_idxs, row_sims in zip(valid_pairs, idxs, sims):
+                unique_hits[u_i] = [(int(i), float(s)) for i, s in zip(row_idxs, row_sims) if i >= 0]
         elif self.embeddings is not None and len(self.embeddings) == len(self.chunks):
             sims_mat = (self.embeddings @ q_vecs.T).astype(np.float32)  # [N_docs, N_q]
-            for j in range(len(unique_queries)):
-                col = sims_mat[:, j]
+            for col_j, (u_i, _) in enumerate(valid_pairs):
+                col = sims_mat[:, col_j]
                 order = np.argsort(-col)[:top_k]
-                unique_hits.append([(int(idx), float(col[idx])) for idx in order])
+                unique_hits[u_i] = [(int(idx), float(col[idx])) for idx in order]
         else:
             return [[] for _ in queries]
 
@@ -463,14 +521,18 @@ class HybridRetriever:
         diagram_labels: Optional[Sequence[str]] = None,
         pinned_chunk_ids: Optional[Sequence[str]] = None,
         use_rerank: Optional[bool] = None,
-        use_bm25: bool = True,
-        use_dense: bool = True,
-        use_doc2query: bool = True,
+        use_bm25: Optional[bool] = None,
+        use_dense: Optional[bool] = None,
+        use_doc2query: Optional[bool] = None,
         expand_adjacent: bool = False,
     ) -> List[Dict[str, Any]]:
         """Retrieve top-k context chunks using hybrid search, RRF, and optional reranking."""
         if not self.chunks:
             return []
+        eff_bm25 = self.settings.use_bm25 if use_bm25 is None else use_bm25
+        eff_dense = self.settings.use_dense if use_dense is None else use_dense
+        eff_doc2query = self.settings.use_doc2query if use_doc2query is None else use_doc2query
+
         target_k = k or (
             self.settings.context_top_k_multi if qtype == "multi" else self.settings.context_top_k
         )
@@ -487,17 +549,23 @@ class HybridRetriever:
             if opt_str:
                 queries.append(f"{question} {opt_str}".strip())
             if qtype == "single":
-                for opt_val in options.values():
-                    if opt_val and len(str(opt_val).split()) >= 2:
+                cap = max(0, int(getattr(self.settings, "max_single_option_queries", 2)))
+                if cap > 0:
+                    multi_word_opts = [
+                        str(opt_val) for opt_val in options.values()
+                        if opt_val and len(str(opt_val).split()) >= 2
+                    ]
+                    multi_word_opts.sort(key=len, reverse=True)
+                    for opt_val in multi_word_opts[:cap]:
                         queries.append(f"{question} {opt_val}")
         else:
             queries.append(question)
 
         ranked_lists: List[List[Tuple[int, float]]] = []
-        if use_bm25:
+        if eff_bm25:
             for q in queries:
-                ranked_lists.append(self._bm25_search(q, self.settings.bm25_top_k, use_doc2query=use_doc2query))
-        if use_dense:
+                ranked_lists.append(self._bm25_search(q, self.settings.bm25_top_k, use_doc2query=eff_doc2query))
+        if eff_dense:
             for dense_hits in self._dense_search_batch(queries, self.settings.dense_top_k):
                 if dense_hits:
                     ranked_lists.append(dense_hits)
@@ -551,7 +619,14 @@ class HybridRetriever:
 
         do_rerank = self.settings.rerank_enabled if use_rerank is None else use_rerank
         if do_rerank and self.reranker.available and len(candidates) > 1:
-            pairs = [(question, str(c.get("text", ""))) for c in candidates[: self.settings.rerank_top_n]]
+            rerank_query = question
+            if getattr(self.settings, "rerank_with_options", True) and options:
+                opt_summary = " | ".join(
+                    f"{ok}: {str(ov).strip()}" for ok, ov in options.items() if str(ov).strip()
+                )
+                if opt_summary:
+                    rerank_query = f"{question} [{opt_summary}]"[:380]
+            pairs = [(rerank_query, str(c.get("text", ""))) for c in candidates[: self.settings.rerank_top_n]]
             scores = self.reranker.score_pairs(pairs)
             if scores is not None:
                 for c, sc in zip(candidates, scores):
