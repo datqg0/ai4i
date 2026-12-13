@@ -171,6 +171,7 @@ class HybridRetriever:
     def __init__(self, settings: Settings, chunks: Optional[List[Dict[str, Any]]] = None) -> None:
         self.settings = settings
         self.chunks: List[Dict[str, Any]] = []
+        self._chunk_pos: Dict[str, int] = {}
         self.glossary: Dict[str, Any] = {}
         self.glossary_terms: List[str] = []
 
@@ -223,6 +224,9 @@ class HybridRetriever:
 
         if self.chunks and (self.bm25_exact is None or self.bm25_folded is None):
             self._init_bm25_from_chunks()
+        self._chunk_pos = {
+            str(c.get("chunk_id") or c.get("id") or i): i for i, c in enumerate(self.chunks)
+        }
 
         faiss_path = index_dir / "faiss.index"
         if faiss is not None and faiss_path.exists():
@@ -240,6 +244,9 @@ class HybridRetriever:
 
     def load_from_chunks(self, chunks: List[Dict[str, Any]], glossary: Optional[Dict[str, Any]] = None) -> None:
         self.chunks = chunks
+        self._chunk_pos = {
+            str(c.get("chunk_id") or c.get("id") or i): i for i, c in enumerate(self.chunks)
+        }
         if glossary:
             self.glossary = glossary
             self.glossary_terms = self._extract_glossary_terms(glossary)
@@ -360,6 +367,48 @@ class HybridRetriever:
         matched = [dict(self.chunks[idx], score=score) for idx, score in hits if idx in fig_set]
         return matched[:top_k]
 
+    def _expand_with_neighbors(
+        self, selected: List[Dict[str, Any]], max_extra: int = 2
+    ) -> List[Dict[str, Any]]:
+        """Append immediate next/prev same-chapter chunks when a retrieved passage ends or starts mid-sentence."""
+        if not selected or not self._chunk_pos:
+            return selected
+        seen_ids = {str(c.get("chunk_id") or c.get("id") or "") for c in selected}
+        expanded = list(selected)
+        added = 0
+        for chunk in selected[:2]:
+            if added >= max_extra:
+                break
+            if chunk.get("type", "text") != "text":
+                continue
+            cid = str(chunk.get("chunk_id") or chunk.get("id") or "")
+            pos = self._chunk_pos.get(cid)
+            if pos is None:
+                continue
+            cur_chap = chunk.get("chapter", "")
+            cur_page = int(chunk.get("page_start") or chunk.get("page") or 0)
+            text = str(chunk.get("text", "")).strip()
+            offsets: List[int] = []
+            if text and text[0].islower():
+                offsets.append(-1)
+            offsets.append(1)
+            for off in offsets:
+                if added >= max_extra:
+                    break
+                npos = pos + off
+                if not (0 <= npos < len(self.chunks)):
+                    continue
+                nb = self.chunks[npos]
+                ncid = str(nb.get("chunk_id") or nb.get("id") or npos)
+                if ncid in seen_ids or nb.get("type", "text") != "text":
+                    continue
+                nb_page = int(nb.get("page_start") or nb.get("page") or 0)
+                if nb.get("chapter", "") == cur_chap and abs(nb_page - cur_page) <= 1:
+                    expanded.append(dict(nb))
+                    seen_ids.add(ncid)
+                    added += 1
+        return expanded
+
     def retrieve(
         self,
         question: str,
@@ -371,6 +420,7 @@ class HybridRetriever:
         use_bm25: bool = True,
         use_dense: bool = True,
         use_doc2query: bool = True,
+        expand_adjacent: bool = False,
     ) -> List[Dict[str, Any]]:
         """Retrieve top-k context chunks using hybrid search, RRF, and optional reranking."""
         if not self.chunks:
@@ -406,6 +456,15 @@ class HybridRetriever:
 
         candidates = [dict(self.chunks[idx], rrf_score=score) for idx, score in fused]
 
+        wants_figure = bool(diagram_labels) or any(
+            kw in question.lower() for kw in ("sơ đồ", "hình vẽ", "biểu đồ", "trên hình", "trong hình", "của hình")
+        )
+        if not wants_figure:
+            non_figs = [c for c in candidates if c.get("type") != "figure"]
+            figs = [c for c in candidates if c.get("type") == "figure"]
+            if len(non_figs) >= target_k:
+                candidates = non_figs + figs
+
         # Inject matched figure chunks for diagram queries
         if diagram_labels:
             fig_hits = self.match_figures_by_labels(diagram_labels, top_k=2)
@@ -432,4 +491,7 @@ class HybridRetriever:
                     c["rerank_score"] = sc
                 candidates.sort(key=lambda c: c.get("rerank_score", 0.0), reverse=True)
 
-        return candidates[:target_k]
+        final_hits = candidates[:target_k]
+        if expand_adjacent:
+            return self._expand_with_neighbors(final_hits, max_extra=2)
+        return final_hits

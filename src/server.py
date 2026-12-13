@@ -39,6 +39,10 @@ EXPLANATION_HEADING = re.compile(
     r"(?:\*\*)?[ \t]*(?::[ \t]*(?:\*\*)?[ \t]*|$)",
     re.IGNORECASE | re.MULTILINE,
 )
+VISUAL_QUESTION_RE = re.compile(
+    r"\b(sơ đồ|hình|biểu đồ|dạng sóng|cổng|khối|mũi tên|trên hình|trong hình|bên trái|bên phải|ở giữa|cấu trúc mạng)\b",
+    re.IGNORECASE | re.UNICODE,
+)
 
 
 class ImageItem(BaseModel):
@@ -86,14 +90,23 @@ class ChatResponse(BaseModel):
     explanation: Optional[str] = None
 
 
+def _strip_thinking(text: str) -> str:
+    return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+
+
 def _source_items(contexts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return [
-        {
+    seen: set[tuple[Any, str]] = set()
+    items: List[Dict[str, Any]] = []
+    for chunk in contexts:
+        item = {
             "page": chunk.get("page_start") or chunk.get("page") or 0,
             "chunk_id": str(chunk.get("chunk_id") or chunk.get("id") or ""),
         }
-        for chunk in contexts
-    ]
+        key = (item["page"], item["chunk_id"])
+        if key not in seen:
+            seen.add(key)
+            items.append(item)
+    return items
 
 
 class RAGPipeline:
@@ -156,13 +169,26 @@ class RAGPipeline:
                 any_low_conf = True
 
             extracted = ocr_res.text
-            if (ocr_res.low_conf or ocr_res.kind == "diagram") and self.vlm.enabled:
-                vlm_desc = self.vlm.describe_diagram(img_bytes, question=question)
+            vlm_desc = ""
+            if item.role == "option":
+                needs_vlm = not ocr_res.text.strip()
+            else:
+                needs_vlm = (
+                    ocr_res.low_conf
+                    or ocr_res.kind == "diagram"
+                    or bool(VISUAL_QUESTION_RE.search(req.question))
+                )
+            if needs_vlm and self.vlm.enabled:
+                vlm_desc = self.vlm.describe_diagram(img_bytes, question=req.question)
                 if vlm_desc:
-                    extracted = f"{extracted}\n{vlm_desc}".strip()
+                    extracted = f"{extracted}\n[Mô tả sơ đồ]: {vlm_desc}".strip()
 
-            if ocr_res.kind == "diagram" and ocr_res.labels:
+            if ocr_res.kind == "diagram" or vlm_desc or (item.role != "option" and VISUAL_QUESTION_RE.search(req.question)):
                 diagram_labels.extend(ocr_res.labels)
+                if vlm_desc:
+                    diagram_labels.extend(
+                        w.strip(",.;:()") for w in vlm_desc.split() if len(w.strip(",.;:()")) >= 3
+                    )
 
             if item.role == "option" and item.label:
                 lbl = item.label.strip().upper()
@@ -278,7 +304,7 @@ class RAGPipeline:
             enable_thinking=False,
         )
         try:
-            text = self.llm.generate_text(prompt, max_tokens=112).strip()
+            text = _strip_thinking(self.llm.generate_text(prompt, max_tokens=112))
         except Exception:
             logger.warning("Could not generate an answer explanation", exc_info=True)
             return None
@@ -315,8 +341,14 @@ class RAGPipeline:
         history = req.history[-4:]
         previous = next((turn.text for turn in reversed(history) if turn.role == "user"), "")
         query = f"{question}\n{previous[:240]}".strip()
-        contexts = self.retriever.retrieve(query, diagram_labels=labels)
-        context = format_contexts(contexts, max_chars=3200)
+        contexts = self.retriever.retrieve(
+            query,
+            diagram_labels=labels,
+            k=max(self.settings.context_top_k, 4),
+            expand_adjacent=True,
+        )
+        max_ctx_chars = 2600 if self.settings.max_model_len <= 2048 else 4400
+        context = format_contexts(contexts, max_chars=max_ctx_chars)
         earlier = "\n".join(
             f"{'Người dùng' if turn.role == 'user' else 'Trợ lý'}: {turn.text[:220]}"
             for turn in history
@@ -327,16 +359,23 @@ class RAGPipeline:
             "Chỉ ra chi tiết trong hình hoặc giáo trình giúp suy ra đáp án.\n\n"
             if qa.images else ""
         )
+        missing_diagram_note = (
+            "Lưu ý: Nếu câu hỏi phụ thuộc chi tiết hình vẽ không có trong [Nội dung ảnh] hoặc Giáo trình, "
+            "hãy nói rõ phần nào chưa đủ căn cứ để kết luận thay vì suy đoán.\n\n"
+            if (qa.images and low_conf and not self.vlm.enabled) else ""
+        )
         prompt = self.llm.format_chat(
             "Bạn là trợ lý học môn mạng truyền thông công nghiệp. Trả lời ngắn gọn bằng tiếng Việt "
-            "dựa vào các đoạn giáo trình bên dưới. Dẫn số trang dạng [Trang N] cho thông tin sử dụng. "
-            "Nêu rõ khi tài liệu chưa đủ để trả lời. Phần trao đổi trước chỉ dùng để hiểu câu hỏi tiếp theo.\n\n"
-            f"{image_instructions}"
+            "CHỈ dựa vào các đoạn giáo trình bên dưới và ghi dẫn trang dạng [Trang N]. "
+            "Tuyệt đối không suy đoán hay tự thêm tên chuẩn, thông số không có trong đoạn giáo trình; "
+            "nếu tài liệu chưa nêu đủ thông tin cho ý nào, hãy nói rõ là tài liệu truy xuất chưa nêu. "
+            "Phần trao đổi trước chỉ dùng để hiểu câu hỏi tiếp theo.\n\n"
+            f"{image_instructions}{missing_diagram_note}"
             f"Giáo trình\n{context}\n\nTrao đổi trước\n{earlier}\n\nCâu hỏi\n{question}",
             enable_thinking=False,
         )
         try:
-            text = self.llm.generate_text(prompt, max_tokens=320) if context else ""
+            text = _strip_thinking(self.llm.generate_text(prompt, max_tokens=320)) if context else ""
         except ValueError as exc:
             if "exceed context window" not in str(exc):
                 raise

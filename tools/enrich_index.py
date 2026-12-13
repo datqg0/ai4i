@@ -36,6 +36,10 @@ DEFAULT_GLOSSARY: Dict[str, Any] = {
         "bộ lặp": ["repeater"],
         "cổng nối": ["gateway"],
         "cầu nối": ["bridge"],
+        "profibus-dp": ["PROFIBUS", "RS-485", "Master-Slave"],
+        "profibus": ["PROFIBUS-DP", "PROFIBUS-PA", "PROFIBUS-FMS", "RS-485"],
+        "rs-485": ["RS485", "EIA-485", "hai dây", "bốn dây"],
+        "modbus": ["Modbus-RTU", "Modbus-TCP", "Modbus-ASCII"],
     },
 }
 

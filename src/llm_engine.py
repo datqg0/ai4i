@@ -31,6 +31,10 @@ class LLMEngine:
 
     def _init_backend(self) -> None:
         req = self.settings.backend
+        if req == "mock":
+            self.mode = "mock"
+            return
+
         if self._lora_path is not None:
             if req not in ("auto", "llamacpp"):
                 raise ValueError("AI4I_LORA_PATH requires the llama.cpp backend")
@@ -39,10 +43,6 @@ class LLMEngine:
             req = "llamacpp"
         has_llm_files = (self.settings.llm_dir / "config.json").exists()
         has_gguf = any(self.settings.llm_dir.glob("*.gguf")) if self.settings.llm_dir.exists() else False
-
-        if req == "mock":
-            self.mode = "mock"
-            return
 
         if req in ("auto", "vllm") and has_llm_files:
             if self._try_init_vllm():
@@ -146,7 +146,7 @@ class LLMEngine:
                 return self._tokenizer.apply_chat_template(
                     msgs, tokenize=False, add_generation_prompt=True
                 )
-        if self.mode == "llamacpp" and self._llama.metadata.get("general.architecture") == "qwen3":
+        if self.mode == "llamacpp" and self._llama is not None and self._llama.metadata.get("general.architecture") == "qwen3":
             thinking_prefix = "" if think else "<think>\n\n</think>\n\n"
             return (
                 f"<|im_start|>user\n{user_prompt}<|im_end|>\n"
@@ -220,6 +220,11 @@ class LLMEngine:
                 ids = llama.tokenize(
                     prompt.encode("utf-8"), add_bos=not prompt.startswith("<|im_start|>"), special=True,
                 )
+                max_prompt_tokens = max(64, llama.n_ctx() - 2)
+                if len(ids) > max_prompt_tokens:
+                    # Preserve opening role header + tail (question, options, answer cue) to avoid C++ ctx overflow
+                    head = min(32, max_prompt_tokens // 4)
+                    ids = ids[:head] + ids[-(max_prompt_tokens - head) :]
                 prefix = llama.longest_token_prefix(llama.input_ids[:llama.n_tokens], ids[:-1])
                 llama.n_tokens = prefix
                 llama.eval(ids[prefix:])

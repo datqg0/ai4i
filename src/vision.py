@@ -2,21 +2,31 @@
 
 from __future__ import annotations
 
+import base64
 import io
+import logging
+from threading import Lock
+from typing import Dict, Optional
 
 from PIL import Image
 
 from .config import Settings
 
+logger = logging.getLogger(__name__)
+
 
 class OfflineVLM:
-    """Loads a small local VLM only when explicitly enabled and present in models/vlm."""
+    """Loads a small local VLM (transformers or llama.cpp GGUF+mmproj) when enabled and < 7.0B."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.enabled = False
+        self.mode = "none"
         self._model = None
         self._processor = None
+        self._llama = None
+        self._chat_handler = None
+        self._lock = Lock()
 
         if not settings.vlm_enabled:
             return
@@ -26,45 +36,174 @@ class OfflineVLM:
             )
         if not settings.vlm_dir.exists():
             return
-        self._load_local_vlm()
 
-    def _load_local_vlm(self) -> None:
+        req = settings.vlm_backend
+        has_hf = (settings.vlm_dir / "config.json").exists()
+        has_gguf = any(settings.vlm_dir.glob("*.gguf"))
+
+        if req in ("auto", "transformers") and has_hf and self._load_local_vlm():
+            return
+        if req in ("auto", "llamacpp") and has_gguf:
+            self._load_llamacpp_vlm()
+
+    def _load_local_vlm(self) -> bool:
         try:
             import torch
-            from transformers import AutoModelForVision2Seq, AutoProcessor  # type: ignore
+            import transformers  # type: ignore
 
-            self._processor = AutoProcessor.from_pretrained(
+            model_cls = getattr(
+                transformers,
+                "AutoModelForImageTextToText",
+                getattr(transformers, "AutoModelForVision2Seq", None),
+            )
+            if model_cls is None:
+                return False
+
+            self._processor = transformers.AutoProcessor.from_pretrained(
                 str(self.settings.vlm_dir), local_files_only=True
             )
-            self._model = AutoModelForVision2Seq.from_pretrained(
+            self._model = model_cls.from_pretrained(
                 str(self.settings.vlm_dir),
                 local_files_only=True,
                 torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
                 device_map="auto" if torch.cuda.is_available() else None,
             )
+            self._model.eval()
             self.enabled = True
-        except Exception:
-            self.enabled = False
+            self.mode = "transformers"
+            return True
+        except Exception as exc:
+            logger.warning("Failed to load transformers VLM from %s: %s", self.settings.vlm_dir, exc)
+            self._model = None
+            self._processor = None
+            return False
 
-    def describe_diagram(self, img_bytes: bytes, question: str = "") -> str:
-        """Generate a concise Vietnamese diagram description from raw image bytes."""
-        if not self.enabled or self._model is None or self._processor is None:
-            return ""
+    def _load_llamacpp_vlm(self) -> bool:
+        try:
+            from llama_cpp import Llama, llama_supports_gpu_offload  # type: ignore
+            from llama_cpp.llama_chat_format import MTMDChatHandler  # type: ignore
+        except Exception as exc:
+            logger.warning("llama.cpp MTMD VLM backend unavailable: %s", exc)
+            return False
+
+        ggufs = sorted(self.settings.vlm_dir.glob("*.gguf"))
+        mmprojs = [p for p in ggufs if "mmproj" in p.name.lower()]
+        models = [p for p in ggufs if "mmproj" not in p.name.lower()]
+        if not models or not mmprojs:
+            logger.warning("Expected both model *.gguf and *mmproj*.gguf in %s", self.settings.vlm_dir)
+            return False
+
+        model_path, mmproj_path = str(models[0]), str(mmprojs[0])
+        req_layers = self.settings.vlm_gpu_layers
+        if req_layers != 0 and not llama_supports_gpu_offload():
+            req_layers = 0
+        attempts = [req_layers] if req_layers == 0 else [req_layers, 0]
+
+        for gpu_layers in attempts:
+            try:
+                handler = MTMDChatHandler(
+                    clip_model_path=mmproj_path,
+                    verbose=False,
+                    use_gpu=(gpu_layers != 0),
+                )
+                self._llama = Llama(
+                    model_path=model_path,
+                    chat_handler=handler,
+                    n_ctx=self.settings.vlm_ctx_len,
+                    n_gpu_layers=gpu_layers,
+                    verbose=False,
+                )
+                self._chat_handler = handler
+                self.enabled = True
+                self.mode = "llamacpp"
+                logger.info("Loaded GGUF VLM %s (gpu_layers=%d)", models[0].name, gpu_layers)
+                return True
+            except Exception as exc:
+                logger.warning("VLM load failed (gpu_layers=%d): %s", gpu_layers, exc)
+                self._llama = None
+                self._chat_handler = None
+        return False
+
+    @staticmethod
+    def _prepare_image(img_bytes: bytes, max_side: int = 1024, min_side: int = 280) -> Optional[Image.Image]:
         try:
             image = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-            prompt = (
-                "Mô tả chi tiết sơ đồ/hình ảnh kỹ thuật này bằng tiếng Việt, "
-                "nêu rõ thành phần, nhãn và giá trị số liên quan."
-            )
-            if question:
-                prompt += f"\nNgữ cảnh câu hỏi: {question}"
-            messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}]
-            text_prompt = self._processor.apply_chat_template(messages, add_generation_prompt=True)
-            inputs = self._processor(text=text_prompt, images=[image], return_tensors="pt")
-            if hasattr(self._model, "device"):
-                inputs = {k: v.to(self._model.device) for k, v in inputs.items()}
-            out_ids = self._model.generate(**inputs, max_new_tokens=220, do_sample=False)
-            in_len = inputs["input_ids"].shape[1]
-            return self._processor.batch_decode(out_ids[:, in_len:], skip_special_tokens=True)[0].strip()
+            w, h = image.size
+            longest, shortest = max(w, h), min(w, h)
+            if longest > max_side:
+                scale = max_side / float(longest)
+                image = image.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+            elif shortest > 0 and shortest < min_side and longest * 2 <= max_side:
+                scale = min(2.0, min_side / float(shortest))
+                image = image.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.BICUBIC)
+            return image
         except Exception:
+            return None
+
+    def describe_diagram(
+        self,
+        img_bytes: bytes,
+        question: str = "",
+        options: Optional[Dict[str, str]] = None,
+    ) -> str:
+        """Generate a concise Vietnamese diagram description from raw image bytes."""
+        if not self.enabled:
             return ""
+        image = self._prepare_image(img_bytes)
+        if image is None:
+            return ""
+
+        prompt = (
+            "Quan sát trực tiếp hình/sơ đồ và mô tả khách quan, ngắn gọn bằng tiếng Việt (3–5 câu). "
+            "Chỉ nêu các chi tiết thực tế nhìn thấy (không suy đoán hay tự chọn đáp án): "
+            "1) Mọi nhãn chữ, ký hiệu vật liệu, số cổng, số tầng trên từng khối; "
+            "2) Hình dạng kết nối giữa các nút (nối vào một đường trục chung, nối tỏa ra từ một nút trung tâm, "
+            "nối khép kín thành vòng, hay chia nhánh nhiều tầng) và hướng mũi tên; "
+            "3) Nếu là dạng sóng, so sánh độ dày/số chu kỳ dao động ở mỗi đoạn bit 0 và bit 1."
+        )
+        if question:
+            prompt += f"\nNgữ cảnh câu hỏi: {question}"
+
+        if self.mode == "llamacpp" and self._llama is not None:
+            try:
+                buf = io.BytesIO()
+                image.save(buf, format="JPEG", quality=90)
+                data_uri = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+                messages = [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "image_url", "image_url": {"url": data_uri}},
+                            {"type": "text", "text": prompt},
+                        ],
+                    }
+                ]
+                with self._lock:
+                    out = self._llama.create_chat_completion(
+                        messages=messages,
+                        max_tokens=180,
+                        temperature=0.0,
+                        repeat_penalty=1.15,
+                    )
+                content = out["choices"][0]["message"].get("content") or ""
+                return str(content).strip()
+            except Exception as exc:
+                logger.warning("GGUF VLM describe_diagram failed: %s", exc)
+                return ""
+
+        if self.mode == "transformers" and self._model is not None and self._processor is not None:
+            try:
+                messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}]
+                text_prompt = self._processor.apply_chat_template(messages, add_generation_prompt=True)
+                inputs = self._processor(text=text_prompt, images=[image], return_tensors="pt")
+                if hasattr(self._model, "device"):
+                    inputs = {k: v.to(self._model.device) for k, v in inputs.items()}
+                with self._lock:
+                    out_ids = self._model.generate(**inputs, max_new_tokens=260, do_sample=False)
+                in_len = inputs["input_ids"].shape[1]
+                return self._processor.batch_decode(out_ids[:, in_len:], skip_special_tokens=True)[0].strip()
+            except Exception as exc:
+                logger.warning("Transformers VLM describe_diagram failed: %s", exc)
+                return ""
+
+        return ""

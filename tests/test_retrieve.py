@@ -69,3 +69,62 @@ def test_diagram_label_matching_and_formula_injection():
 
     calc_hits = ret.retrieve("Tính thời gian bit", qtype="calc", k=3)
     assert any(c["type"] == "formula_table" for c in calc_hits)
+
+
+def test_adjacent_chunk_expansion_for_chat():
+    chunks = [
+        {
+            "chunk_id": "p-151-01",
+            "type": "text",
+            "chapter": "Chương 4",
+            "section": "PROFIBUS",
+            "page_start": 136,
+            "page_end": 136,
+            "text": "PROFIBUS-DP truyền dữ liệu nhanh. Lớp ứng dụng của F",
+            "doc2query": [],
+        },
+        {
+            "chunk_id": "p-151-02",
+            "type": "text",
+            "chapter": "Chương 4",
+            "section": "PROFIBUS",
+            "page_start": 136,
+            "page_end": 136,
+            "text": "Lớp vật lý của PROFIBUS sử dụng RS-485 với tốc độ tối đa 12 Mbit/s.",
+            "doc2query": [],
+        },
+    ]
+    settings = Settings(backend="mock", embed_backend="none", rerank_enabled=False)
+    ret = HybridRetriever(settings, chunks=chunks)
+    hits = ret.retrieve("PROFIBUS-DP truyền dữ liệu", k=1, expand_adjacent=True)
+    assert [c["chunk_id"] for c in hits] == ["p-151-01", "p-151-02"]
+
+
+def test_text_queries_prefer_text_chunks_over_figures():
+    chunks = [
+        {
+            "chunk_id": "fig-110-1",
+            "type": "figure",
+            "chapter": "Chương 2",
+            "section": "Hình 2.34 RS-485",
+            "page_start": 95,
+            "page_end": 95,
+            "text": "Hình 2.34 Sơ đồ cấu hình RS-485 bốn dây với điện trở kết thúc.",
+            "labels": ["RS-485"],
+            "doc2query": ["Cấu hình RS-485 bốn dây dùng mấy cặp dây?"],
+        },
+        {
+            "chunk_id": "p-110-01",
+            "type": "text",
+            "chapter": "Chương 2",
+            "section": "2.6 RS-485",
+            "page_start": 95,
+            "page_end": 95,
+            "text": "Cấu hình RS-485 bốn dây dùng hai cặp dây riêng cho hai hướng và đặt điện trở kết thúc ở hai đầu.",
+            "doc2query": [],
+        },
+    ]
+    settings = Settings(backend="mock", embed_backend="none", rerank_enabled=False)
+    ret = HybridRetriever(settings, chunks=chunks)
+    hits = ret.retrieve("Cấu hình RS-485 bốn dây dùng hai cặp dây và điện trở kết thúc", qtype="tf", k=1)
+    assert [c["chunk_id"] for c in hits] == ["p-110-01"]

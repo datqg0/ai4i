@@ -176,6 +176,75 @@ def test_web_chat_separates_explanation_from_image_answer(monkeypatch):
         assert response.json()["explanation"] == "10BASE-T dùng cáp xoắn cặp [Trang 87]."
 
 
+def test_process_images_uses_vlm_description_for_diagram_retrieval(monkeypatch):
+    pipe = _build_test_pipeline()
+    pipe.vlm.enabled = True
+    monkeypatch.setattr(pipe.ocr, "decode_image_payload", lambda item: b"fake-img-bytes")
+    from src.ocr import OCRResult
+
+    monkeypatch.setattr(
+        pipe.ocr,
+        "ocr_bytes",
+        lambda b: OCRResult(text="", avg_conf=0.0, low_conf=True, kind="diagram", labels=[]),
+    )
+    monkeypatch.setattr(
+        pipe.vlm,
+        "describe_diagram",
+        lambda b, question="": "Sơ đồ hình sao 10BASE-T dùng cáp xoắn cặp nối vào hub trung tâm",
+    )
+    req = type("Req", (), {"question": "Sơ đồ gì?", "options": None, "images": [type("Img", (), {"model_dump": lambda self: {"base64": "YQ=="}, "role": "question", "label": None})()]})()
+    q, _, labels, low_conf = pipe._process_images(req)
+    assert "[Mô tả sơ đồ]:" in q
+    assert "10BASE-T" in labels
+    assert low_conf is True
+
+
+def test_process_images_skips_vlm_for_readable_options_and_triggers_for_visual_text(monkeypatch):
+    pipe = _build_test_pipeline()
+    pipe.vlm.enabled = True
+    vlm_calls = []
+    monkeypatch.setattr(pipe.ocr, "decode_image_payload", lambda item: b"fake-img")
+    from src.ocr import OCRResult
+
+    def fake_vlm(b, question=""):
+        vlm_calls.append(question)
+        return "Mô tả hình bus"
+
+    monkeypatch.setattr(pipe.vlm, "describe_diagram", fake_vlm)
+
+    # Option with OCR text should NOT call VLM
+    monkeypatch.setattr(pipe.ocr, "ocr_bytes", lambda b: OCRResult(text="10BASE-T", avg_conf=40.0, low_conf=True, kind="text", labels=[]))
+    opt_img = type("Img", (), {"model_dump": lambda self: {"base64": "YQ=="}, "role": "option", "label": "A"})()
+    _, opts, _, _ = pipe._process_images(type("Req", (), {"question": "Chuẩn nào?", "options": {}, "images": [opt_img]})())
+    assert opts["A"] == "10BASE-T"
+    assert vlm_calls == []
+
+    # Question diagram classified as text by OCR should still trigger VLM when visual keyword matches
+    monkeypatch.setattr(pipe.ocr, "ocr_bytes", lambda b: OCRResult(text="Repeater Tầng 1", avg_conf=85.0, low_conf=False, kind="text", labels=["Repeater"]))
+    q_img = type("Img", (), {"model_dump": lambda self: {"base64": "YQ=="}, "role": "question", "label": None})()
+    q_out, _, labels, _ = pipe._process_images(type("Req", (), {"question": "Đọc khối trong hình vẽ trên", "options": None, "images": [q_img]})())
+    assert "[Mô tả sơ đồ]: Mô tả hình bus" in q_out
+    assert "Repeater" in labels
+    assert len(vlm_calls) == 1
+
+
+def test_chat_strips_think_tags_dedupes_sources_and_rejects_empty(monkeypatch):
+    pipe = _build_test_pipeline()
+    dup_chunk = dict(pipe.retriever.chunks[0])
+    monkeypatch.setattr(pipe.retriever, "retrieve", lambda *args, **kwargs: [dup_chunk, dict(dup_chunk)])
+    monkeypatch.setattr(pipe.llm, "generate_text", lambda prompt, max_tokens=320: "<think>nháp</think>10BASE-T dùng cáp xoắn cặp [Trang 87].")
+
+    with TestClient(create_app(pipe)) as client:
+        r_empty = client.post("/chat", json={"question": "   "})
+        assert r_empty.status_code == 422
+
+        r_ok = client.post("/chat", json={"question": "10BASE-T dùng cáp gì?"})
+        assert r_ok.status_code == 200
+        body = r_ok.json()
+        assert body["text"] == "10BASE-T dùng cáp xoắn cặp [Trang 87]."
+        assert len(body["sources"]) == 1
+
+
 def test_cli_infer_smoke(tmp_path: Path):
     q_file = tmp_path / "q.jsonl"
     a_file = tmp_path / "a.jsonl"

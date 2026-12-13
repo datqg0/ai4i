@@ -11,6 +11,11 @@ from .llm_engine import LLMEngine
 from .sandbox import match_numeric_to_option, run_python_sandbox
 
 
+def context_char_budget(settings: Settings) -> int:
+    """Scale character budget safely for small-context (2048) vs large-context (4096+) models."""
+    return 3400 if settings.max_model_len <= 2048 else 5500
+
+
 def format_contexts(contexts: Sequence[Dict[str, Any]], max_chars: int = 5500) -> str:
     """Format retrieved chunks with page numbers while staying within token/char budget."""
     parts: List[str] = []
@@ -108,7 +113,8 @@ def answer_single(
 ) -> Tuple[List[str], float]:
     """One-pass constrained logprob scoring for single-choice questions, with low-margin retry."""
     keys = list(options.keys()) if options else ["A", "B", "C", "D"]
-    ctx_str = format_contexts(contexts)
+    ctx_budget = context_char_budget(settings)
+    ctx_str = format_contexts(contexts, max_chars=ctx_budget)
     prompt = llm.format_chat(single_prompt(question, options, ctx_str), enable_thinking=False)
     probs = llm.score_choices_batch([prompt], keys)[0]
     ranked = sorted(probs.items(), key=lambda kv: kv[1], reverse=True)
@@ -154,7 +160,7 @@ def answer_multi(
     """Batch independent Y/N logprob verification for each option in multi-select questions."""
     if not options:
         return [], 0.0
-    ctx_str = format_contexts(contexts)
+    ctx_str = format_contexts(contexts, max_chars=context_char_budget(settings))
     keys = list(options.keys())
     prompts = [llm.format_chat(multi_prompt(question, options[k], ctx_str), enable_thinking=False) for k in keys]
 
@@ -209,7 +215,7 @@ def answer_calc(
     deadline: float,
 ) -> Tuple[List[str], float]:
     """Solve calculation questions by generating sandboxed Python code, then matching options."""
-    ctx_str = format_contexts(contexts)
+    ctx_str = format_contexts(contexts, max_chars=context_char_budget(settings))
     code_prompt = llm.format_chat(calc_prompt(question, options, ctx_str), enable_thinking=False)
 
     remaining = deadline - time.time()

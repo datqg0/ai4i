@@ -84,6 +84,9 @@ class Settings:
 
     # Optional VLM fallback (must keep total < 7.0B)
     vlm_enabled: bool = field(default_factory=lambda: _env_bool("AI4I_VLM_ENABLED", False))
+    vlm_backend: str = field(default_factory=lambda: os.getenv("AI4I_VLM_BACKEND", "auto").lower())
+    vlm_gpu_layers: int = field(default_factory=lambda: _env_int("AI4I_VLM_N_GPU_LAYERS", -1))
+    vlm_ctx_len: int = field(default_factory=lambda: _env_int("AI4I_VLM_MAX_LEN", 2048))
 
     # Declared parameter budget (checked by /info)
     llm_name: str = field(default_factory=lambda: os.getenv("AI4I_LLM_NAME", "Qwen/Qwen3-4B"))
