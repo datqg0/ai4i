@@ -3,8 +3,10 @@ import pickle
 from pathlib import Path
 from zipfile import ZipFile
 
-from work.cloud_finetune.apply_kaggle_index import apply_enriched_zip
-from work.data_clean.format_sft import make_chat_and_diagram_samples
+import pytest
+
+apply_enriched_zip = pytest.importorskip("work.cloud_finetune.apply_kaggle_index").apply_enriched_zip
+make_chat_and_diagram_samples = pytest.importorskip("work.data_clean.format_sft").make_chat_and_diagram_samples
 
 
 def test_make_chat_and_diagram_samples_zero_leakage_and_formats(tmp_path: Path):

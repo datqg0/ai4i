@@ -27,17 +27,20 @@ python -m tools.render_pages --pdf Data-AI4I-Hackathon.pdf --out work/pages
 # 2. OCR pages (requires API key in environment)
 python -m tools.ocr_book --pages work/pages --out work/ocr --provider openai
 
-# 3. Clean, chunk, enrich, and build index
-python -m tools.clean_chunk --ocr-dir work/ocr --out work/chunks_raw.jsonl
-python -m tools.enrich_index --chunks work/chunks_raw.jsonl --out work/chunks_enriched.jsonl --glossary index/glossary.json
-python -m tools.build_index --chunks work/chunks_enriched.jsonl --out-dir index --embed-model models/embed
+# 3. Clean OCR typos, add Formula Bank + 10 Table Cards, expand glossary, and build index
+python -m tools.clean_book_kb --chunks index/chunks.jsonl --glossary index/glossary.json
+python -m tools.build_index --chunks index/chunks.jsonl --out-dir index --embed-model models/embed --glossary index/glossary.json
 
-# 4. Download inference models (< 7B total)
-python -m tools.download_models --out-dir models
+# 4. Download verified inference models (<= 7,000,000,000 exact total params) and audit
+python -m tools.download_models --out-dir models --profile qwen3-4b
+python -m tools.audit_params --models-dir models --strict --reject-unmerged-lora --json-out models/param_audit.json
 ```
 
-## Quick Start (Offline Docker Runtime)
+## Quick Start (Offline Docker Runtime for BTC Server)
 ```bash
+# One-command download + exact param audit + full index build + offline Docker verification:
+bash scripts/prepare_competition.sh qwen3-4b
+# Or manually:
 docker build -t ai4i:final .
 docker run --rm --gpus all --network none --read-only --tmpfs /tmp -p 8000:8000 ai4i:final
 ```

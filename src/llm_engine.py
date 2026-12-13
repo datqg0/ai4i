@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import math
 import re
 from threading import Lock
-from typing import Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
+
+from PIL import Image
 
 from .config import Settings
 from .text_utils import tokenize_vi
@@ -22,10 +25,12 @@ class LLMEngine:
         self.mode = "mock"
         self._vllm = None
         self._tokenizer = None
+        self._processor = None
         self._hf_model = None
         self._llama = None
         self._llama_lock = Lock()
         self._lora_path = self.settings.lora_path
+        self.supports_vision = False
 
         self._init_backend()
 
@@ -85,15 +90,59 @@ class LLMEngine:
             self._vllm = None
             return False
 
+    @staticmethod
+    def _resolve_torch_dtype(torch_mod: Any, req_dtype: str) -> Any:
+        if not torch_mod.cuda.is_available():
+            return torch_mod.float32
+        d = (req_dtype or "auto").strip().lower()
+        if d == "bfloat16":
+            return torch_mod.bfloat16
+        if d == "float16":
+            return torch_mod.float16
+        if d == "float32":
+            return torch_mod.float32
+        # "auto": prefer native bfloat16 on Ada/Ampere/Hopper (L40S), fallback to float16 on T4
+        is_bf16 = getattr(torch_mod.cuda, "is_bf16_supported", lambda: False)
+        return torch_mod.bfloat16 if is_bf16() else torch_mod.float16
+
     def _try_init_transformers(self) -> bool:
         try:
             import torch
+            import transformers  # type: ignore
             from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
+
+            dtype = self._resolve_torch_dtype(torch, self.settings.dtype)
+            if self.settings.llm_is_vlm:
+                vlm_cls = getattr(
+                    transformers,
+                    "AutoModelForImageTextToText",
+                    getattr(transformers, "AutoModelForVision2Seq", None),
+                )
+                if vlm_cls is not None:
+                    try:
+                        self._processor = transformers.AutoProcessor.from_pretrained(
+                            str(self.settings.llm_dir), local_files_only=True
+                        )
+                        self._tokenizer = getattr(self._processor, "tokenizer", None) or AutoTokenizer.from_pretrained(
+                            str(self.settings.llm_dir), local_files_only=True
+                        )
+                        self._hf_model = vlm_cls.from_pretrained(
+                            str(self.settings.llm_dir),
+                            local_files_only=True,
+                            torch_dtype=dtype,
+                            device_map="auto" if torch.cuda.is_available() else None,
+                        )
+                        self._hf_model.eval()
+                        self.supports_vision = True
+                        self.mode = "transformers"
+                        return True
+                    except Exception:
+                        self._processor = None
+                        self._hf_model = None
 
             self._tokenizer = AutoTokenizer.from_pretrained(
                 str(self.settings.llm_dir), local_files_only=True
             )
-            dtype = torch.float16 if (torch.cuda.is_available() and self.settings.dtype == "float16") else torch.float32
             self._hf_model = AutoModelForCausalLM.from_pretrained(
                 str(self.settings.llm_dir),
                 local_files_only=True,
@@ -171,11 +220,16 @@ class LLMEngine:
     ) -> List[Dict[str, float]]:
         from vllm import SamplingParams  # type: ignore
 
-        token_ids = [self._tokenizer.encode(c, add_special_tokens=False)[0] for c in choice_tokens]
+        token_ids: List[int] = []
+        for c in choice_tokens:
+            ids = self._tokenizer.encode(c, add_special_tokens=False)
+            if not ids:
+                raise ValueError(f"Choice {c!r} could not be encoded")
+            token_ids.append(ids[0])
         sp = SamplingParams(
             max_tokens=1,
             temperature=0.0,
-            logprobs=len(token_ids),
+            logprobs=min(20, max(5, len(token_ids))),
             allowed_token_ids=token_ids,
         )
         outs = self._vllm.generate(list(prompts), sp, use_tqdm=False)
@@ -185,6 +239,33 @@ class LLMEngine:
             raw = {c: (lp[tid].logprob if tid in lp else -30.0) for c, tid in zip(choice_tokens, token_ids)}
             results.append(_softmax_dict(raw))
         return results
+
+    def describe_image(self, img_bytes: bytes, question: str = "") -> str:
+        """Describe a diagram using the primary LLM when it is a unified multimodal VLM."""
+        if not self.supports_vision or self._hf_model is None or self._processor is None:
+            return ""
+        try:
+            image = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+            prompt = (
+                "Quan sát trực tiếp hình/sơ đồ và mô tả khách quan, ngắn gọn bằng tiếng Việt (3–5 câu). "
+                "Nêu rõ mọi nhãn chữ, các tầng/khối, kiểu nối mạng, mũi tên, hoặc so sánh tần số/dạng sóng bit 0 và bit 1."
+            )
+            if question:
+                prompt += f"\nNgữ cảnh câu hỏi: {question}"
+            messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}]
+            text_prompt = self._processor.apply_chat_template(messages, add_generation_prompt=True)
+            inputs = self._processor(text=text_prompt, images=[image], return_tensors="pt")
+            if hasattr(self._hf_model, "device"):
+                inputs = {k: v.to(self._hf_model.device) for k, v in inputs.items()}
+            import torch
+
+            with torch.no_grad():
+                out_ids = self._hf_model.generate(**inputs, max_new_tokens=260, do_sample=False)
+            in_len = inputs["input_ids"].shape[1]
+            return self._processor.batch_decode(out_ids[:, in_len:], skip_special_tokens=True)[0].strip()
+        except Exception as exc:
+            logger.warning("Primary VLM describe_image failed: %s", exc)
+            return ""
 
     def _score_transformers(
         self, prompts: Sequence[str], choice_tokens: Sequence[str]
@@ -301,6 +382,20 @@ class LLMEngine:
             return out["choices"][0]["text"].strip()
 
         return ""
+
+    def generate_text_batch(
+        self, prompts: Sequence[str], max_tokens: int = 512, temperature: float = 0.0
+    ) -> List[str]:
+        """Generate free-form text for a batch of prompts (parallel in vLLM with shared Prefix Cache)."""
+        if not prompts:
+            return []
+        if self.mode == "vllm" and self._vllm is not None:
+            from vllm import SamplingParams  # type: ignore
+
+            sp = SamplingParams(max_tokens=max_tokens, temperature=temperature)
+            outs = self._vllm.generate(list(prompts), sp, use_tqdm=False)
+            return [out.outputs[0].text.strip() for out in outs]
+        return [self.generate_text(p, max_tokens=max_tokens, temperature=temperature) for p in prompts]
 
 
 def _softmax_dict(scores: Dict[str, float]) -> Dict[str, float]:

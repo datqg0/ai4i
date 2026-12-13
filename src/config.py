@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Dict, Any
+
+MAX_PARAMS_EXACT = 7_000_000_000
 
 
 def _env_bool(key: str, default: bool) -> bool:
@@ -52,7 +55,7 @@ class Settings:
     rerank_enabled: bool = field(default_factory=lambda: _env_bool("AI4I_RERANK_ENABLED", True))
 
     # LLM inference parameters
-    dtype: str = field(default_factory=lambda: os.getenv("AI4I_DTYPE", "float16"))
+    dtype: str = field(default_factory=lambda: os.getenv("AI4I_DTYPE", "auto"))
     max_model_len: int = field(default_factory=lambda: _env_int("AI4I_MAX_MODEL_LEN", 4096))
     gpu_memory_utilization: float = field(default_factory=lambda: _env_float("AI4I_GPU_MEM_UTIL", 0.80))
     enable_prefix_caching: bool = field(default_factory=lambda: _env_bool("AI4I_PREFIX_CACHING", True))
@@ -70,7 +73,11 @@ class Settings:
     # Answering parameters
     deadline_s: float = field(default_factory=lambda: _env_float("AI4I_DEADLINE_S", 75.0))
     calc_timeout_s: float = field(default_factory=lambda: _env_float("AI4I_CALC_TIMEOUT_S", 5.0))
+    calc_max_retries: int = field(default_factory=lambda: _env_int("AI4I_CALC_MAX_RETRIES", 2))
     single_low_conf_margin: float = field(default_factory=lambda: _env_float("AI4I_SINGLE_LOW_CONF_MARGIN", 0.15))
+    single_permutation_check: bool = field(default_factory=lambda: _env_bool("AI4I_SINGLE_PERM_CHECK", True))
+    think_verify: bool = field(default_factory=lambda: _env_bool("AI4I_THINK_VERIFY", True))
+    figure_match_enabled: bool = field(default_factory=lambda: _env_bool("AI4I_FIGURE_MATCH_ENABLED", True))
     multi_threshold: float = field(default_factory=lambda: _env_float("AI4I_MULTI_THRESHOLD", 0.50))
     cache_size: int = field(default_factory=lambda: _env_int("AI4I_CACHE_SIZE", 512))
 
@@ -91,6 +98,12 @@ class Settings:
     # Declared parameter budget (checked by /info)
     llm_name: str = field(default_factory=lambda: os.getenv("AI4I_LLM_NAME", "Qwen/Qwen3-4B"))
     llm_params_b: float = field(default_factory=lambda: _env_float("AI4I_LLM_PARAMS_B", 4.02))
+    llm_is_vlm: bool = field(
+        default_factory=lambda: _env_bool(
+            "AI4I_LLM_IS_VLM",
+            any(tok in os.getenv("AI4I_LLM_NAME", "Qwen/Qwen3-4B").lower() for tok in ("-vl-", "qwen3.5")),
+        )
+    )
     embed_name: str = field(default_factory=lambda: os.getenv("AI4I_EMBED_NAME", "BAAI/bge-m3"))
     embed_params_b: float = field(default_factory=lambda: _env_float("AI4I_EMBED_PARAMS_B", 0.57))
     rerank_name: str = field(default_factory=lambda: os.getenv("AI4I_RERANK_NAME", "BAAI/bge-reranker-v2-m3"))
@@ -169,3 +182,14 @@ class Settings:
 
     def total_params_b(self) -> float:
         return round(sum(float(m["params_b"]) for m in self.model_inventory()), 3)
+
+    def total_params_exact(self) -> int:
+        audit_path = self.models_dir / "param_audit.json"
+        if audit_path.exists():
+            try:
+                data = json.loads(audit_path.read_text(encoding="utf-8"))
+                if data.get("has_weights") and isinstance(data.get("total_params_exact"), int):
+                    return int(data["total_params_exact"])
+            except Exception:
+                pass
+        return int(round(sum(float(m["params_b"]) * 1_000_000_000 for m in self.model_inventory())))

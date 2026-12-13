@@ -1,5 +1,7 @@
 # Ignore prep/dev artifacts from Docker build context
-tools/
+tools/*
+!tools/__init__.py
+!tools/audit_params.py
 work/
 tests/
 eval/

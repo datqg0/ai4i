@@ -84,9 +84,24 @@ class DenseEmbedder:
             from sentence_transformers import SentenceTransformer  # type: ignore
 
             device = "cuda" if torch.cuda.is_available() else "cpu"
-            self._st_model = SentenceTransformer(
-                str(model_dir), device=device, local_files_only=True
-            )
+            if device == "cuda":
+                is_bf16 = getattr(torch.cuda, "is_bf16_supported", lambda: False)
+                half_dtype = torch.bfloat16 if is_bf16() else torch.float16
+                try:
+                    self._st_model = SentenceTransformer(
+                        str(model_dir),
+                        device=device,
+                        local_files_only=True,
+                        model_kwargs={"torch_dtype": half_dtype},
+                    )
+                except TypeError:
+                    self._st_model = SentenceTransformer(
+                        str(model_dir), device=device, local_files_only=True
+                    )
+            else:
+                self._st_model = SentenceTransformer(
+                    str(model_dir), device=device, local_files_only=True
+                )
             self.available = True
         except Exception:
             self.available = False
@@ -128,9 +143,16 @@ class CrossReranker:
             from transformers import AutoModelForSequenceClassification, AutoTokenizer  # type: ignore
 
             self._tokenizer = AutoTokenizer.from_pretrained(str(model_dir), local_files_only=True)
-            self._model = AutoModelForSequenceClassification.from_pretrained(
-                str(model_dir), local_files_only=True
-            ).to(self._device)
+            if self._device == "cuda":
+                is_bf16 = getattr(torch.cuda, "is_bf16_supported", lambda: False)
+                half_dtype = torch.bfloat16 if is_bf16() else torch.float16
+                self._model = AutoModelForSequenceClassification.from_pretrained(
+                    str(model_dir), local_files_only=True, torch_dtype=half_dtype
+                ).to(self._device)
+            else:
+                self._model = AutoModelForSequenceClassification.from_pretrained(
+                    str(model_dir), local_files_only=True
+                ).to(self._device)
             self._model.eval()
             self.available = True
         except Exception:
@@ -328,20 +350,43 @@ class HybridRetriever:
         return [(int(idx), float(scores[idx])) for idx in order if scores[idx] > 0]
 
     def _dense_search(self, query: str, top_k: int) -> List[Tuple[int, float]]:
+        return self._dense_search_batch([query], top_k)[0]
+
+    def _dense_search_batch(self, queries: Sequence[str], top_k: int) -> List[List[Tuple[int, float]]]:
+        if not queries:
+            return []
         if not self.chunks or not self.embedder.available:
-            return []
-        q_vec = self.embedder.encode([query])
-        if q_vec is None:
-            return []
+            return [[] for _ in queries]
+
+        unique_queries: List[str] = []
+        q_to_uidx: Dict[str, int] = {}
+        for q in queries:
+            if q and q not in q_to_uidx:
+                q_to_uidx[q] = len(unique_queries)
+                unique_queries.append(q)
+        if not unique_queries:
+            return [[] for _ in queries]
+
+        q_vecs = self.embedder.encode(unique_queries)
+        if q_vecs is None:
+            return [[] for _ in queries]
+
+        unique_hits: List[List[Tuple[int, float]]] = []
         if self.faiss_index is not None:
             k = min(top_k, len(self.chunks))
-            sims, idxs = self.faiss_index.search(q_vec, k)
-            return [(int(i), float(s)) for i, s in zip(idxs[0], sims[0]) if i >= 0]
-        if self.embeddings is not None and len(self.embeddings) == len(self.chunks):
-            sims = (self.embeddings @ q_vec[0]).astype(np.float32)
-            order = np.argsort(-sims)[:top_k]
-            return [(int(idx), float(sims[idx])) for idx in order]
-        return []
+            sims, idxs = self.faiss_index.search(q_vecs, k)
+            for row_idxs, row_sims in zip(idxs, sims):
+                unique_hits.append([(int(i), float(s)) for i, s in zip(row_idxs, row_sims) if i >= 0])
+        elif self.embeddings is not None and len(self.embeddings) == len(self.chunks):
+            sims_mat = (self.embeddings @ q_vecs.T).astype(np.float32)  # [N_docs, N_q]
+            for j in range(len(unique_queries)):
+                col = sims_mat[:, j]
+                order = np.argsort(-col)[:top_k]
+                unique_hits.append([(int(idx), float(col[idx])) for idx in order])
+        else:
+            return [[] for _ in queries]
+
+        return [unique_hits[q_to_uidx[q]] if q in q_to_uidx else [] for q in queries]
 
     def _rrf_fuse(
         self, ranked_lists: Sequence[List[Tuple[int, float]]], top_n: int
@@ -416,6 +461,7 @@ class HybridRetriever:
         qtype: str = "single",
         k: Optional[int] = None,
         diagram_labels: Optional[Sequence[str]] = None,
+        pinned_chunk_ids: Optional[Sequence[str]] = None,
         use_rerank: Optional[bool] = None,
         use_bm25: bool = True,
         use_dense: bool = True,
@@ -431,21 +477,28 @@ class HybridRetriever:
         queries: List[str] = []
         if options and qtype == "multi":
             queries.append(question)
+            queries.append(question)
             for opt_val in options.values():
                 if opt_val:
                     queries.append(f"{question} {opt_val}")
         elif options and qtype in {"single", "calc"}:
+            queries.append(question)
             opt_str = " ".join(str(v) for v in options.values() if v)
-            queries.append(f"{question} {opt_str}".strip())
+            if opt_str:
+                queries.append(f"{question} {opt_str}".strip())
+            if qtype == "single":
+                for opt_val in options.values():
+                    if opt_val and len(str(opt_val).split()) >= 2:
+                        queries.append(f"{question} {opt_val}")
         else:
             queries.append(question)
 
         ranked_lists: List[List[Tuple[int, float]]] = []
-        for q in queries:
-            if use_bm25:
+        if use_bm25:
+            for q in queries:
                 ranked_lists.append(self._bm25_search(q, self.settings.bm25_top_k, use_doc2query=use_doc2query))
-            if use_dense:
-                dense_hits = self._dense_search(q, self.settings.dense_top_k)
+        if use_dense:
+            for dense_hits in self._dense_search_batch(queries, self.settings.dense_top_k):
                 if dense_hits:
                     ranked_lists.append(dense_hits)
 
@@ -456,7 +509,7 @@ class HybridRetriever:
 
         candidates = [dict(self.chunks[idx], rrf_score=score) for idx, score in fused]
 
-        wants_figure = bool(diagram_labels) or any(
+        wants_figure = bool(diagram_labels) or bool(pinned_chunk_ids) or any(
             kw in question.lower() for kw in ("sơ đồ", "hình vẽ", "biểu đồ", "trên hình", "trong hình", "của hình")
         )
         if not wants_figure:
@@ -474,9 +527,23 @@ class HybridRetriever:
                     candidates.insert(0, fh)
                     seen_ids.add(fh.get("chunk_id"))
 
-        # Boost formula table chunks for calc questions
-        if qtype == "calc":
-            formula_chunks = [c for c in self.chunks if c.get("type") == "formula_table"]
+        # Pin visually-matched textbook figure chunks at the front
+        pinned_chunks: List[Dict[str, Any]] = []
+        if pinned_chunk_ids:
+            seen_ids = {c.get("chunk_id") for c in candidates}
+            for pid in pinned_chunk_ids:
+                pos = self._chunk_pos.get(str(pid))
+                if pos is not None:
+                    pchunk = dict(self.chunks[pos])
+                    pchunk["pinned"] = True
+                    pinned_chunks.append(pchunk)
+                    if str(pid) not in seen_ids:
+                        candidates.insert(0, pchunk)
+                        seen_ids.add(str(pid))
+
+        # Ensure formula_table is available in candidates for calc questions
+        formula_chunks = [c for c in self.chunks if c.get("type") == "formula_table"] if qtype == "calc" else []
+        if formula_chunks:
             seen_ids = {c.get("chunk_id") for c in candidates}
             for fc in formula_chunks[:1]:
                 if fc.get("chunk_id") not in seen_ids:
@@ -491,7 +558,22 @@ class HybridRetriever:
                     c["rerank_score"] = sc
                 candidates.sort(key=lambda c: c.get("rerank_score", 0.0), reverse=True)
 
-        final_hits = candidates[:target_k]
+        # Protect pinned visual matches at the top of final_hits
+        if pinned_chunks:
+            pin_ids = {c.get("chunk_id") for c in pinned_chunks}
+            rest = [c for c in candidates if c.get("chunk_id") not in pin_ids]
+            final_hits = (pinned_chunks + rest)[:target_k]
+        else:
+            final_hits = candidates[:target_k]
+
+        # Guarantee formula_table survives reranking for calc questions when k >= 2
+        if qtype == "calc" and formula_chunks and target_k >= 2:
+            if not any(c.get("type") == "formula_table" for c in final_hits):
+                if len(final_hits) < target_k:
+                    final_hits.append(dict(formula_chunks[0]))
+                else:
+                    final_hits[-1] = dict(formula_chunks[0])
+
         if expand_adjacent:
             return self._expand_with_neighbors(final_hits, max_extra=2)
         return final_hits

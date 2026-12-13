@@ -1,0 +1,22 @@
+services:
+  ai4i-hau:
+    image: quangjustme/ai4i2026:final
+    container_name: ai4i-hau
+    restart: unless-stopped
+    ports:
+      - "9013:8000"
+    shm_size: "4gb"
+    environment:
+      - AI4I_BACKEND=auto
+      - AI4I_DTYPE=auto
+      - AI4I_GPU_MEM_UTIL=0.75
+      - AI4I_MAX_MODEL_LEN=8192
+      - AI4I_RERANK_ENABLED=1
+      - AI4I_THINK_VERIFY=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

@@ -19,7 +19,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .answer import answer_calc, answer_multi, answer_single, answer_tf, format_contexts
-from .config import Settings
+from .config import MAX_PARAMS_EXACT, Settings
+from .figure_matcher import FigureMatcher
 from .llm_engine import LLMEngine
 from .ocr import OfflineOCR
 from .retrieve import HybridRetriever
@@ -118,6 +119,9 @@ class RAGPipeline:
         # On Windows, initialize llama.cpp before loading Tesseract's pandas dependency.
         self.llm = LLMEngine(self.settings)
         self.retriever = HybridRetriever(self.settings)
+        self.figure_matcher = FigureMatcher(
+            self.settings.index_dir, enabled=self.settings.figure_match_enabled
+        )
         self.ocr = OfflineOCR(self.settings, glossary_terms=self.retriever.glossary_terms)
         self.vlm = OfflineVLM(self.settings)
         self._cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
@@ -178,10 +182,20 @@ class RAGPipeline:
                     or ocr_res.kind == "diagram"
                     or bool(VISUAL_QUESTION_RE.search(req.question))
                 )
-            if needs_vlm and self.vlm.enabled:
-                vlm_desc = self.vlm.describe_diagram(img_bytes, question=req.question)
+            if needs_vlm and (self.vlm.enabled or self.llm.supports_vision):
+                if self.vlm.enabled:
+                    vlm_desc = self.vlm.describe_diagram(img_bytes, question=req.question)
+                else:
+                    vlm_desc = self.llm.describe_image(img_bytes, question=req.question)
                 if vlm_desc:
                     extracted = f"{extracted}\n[Mô tả sơ đồ]: {vlm_desc}".strip()
+
+            if item.role != "option" and self.figure_matcher.available:
+                fig_match = self.figure_matcher.match_image(img_bytes)
+                if fig_match is not None and fig_match.title:
+                    diagram_labels.append(fig_match.title)
+                    if fig_match.title not in extracted:
+                        extracted = f"{extracted}\n[Nhận diện hình giáo trình - Trang {fig_match.page}]: {fig_match.title}".strip()
 
             if ocr_res.kind == "diagram" or vlm_desc or (item.role != "option" and VISUAL_QUESTION_RE.search(req.question)):
                 diagram_labels.extend(ocr_res.labels)
@@ -199,6 +213,21 @@ class RAGPipeline:
                     question = f"{question}\n[Nội dung ảnh]: {extracted}".strip()
 
         return question, options, diagram_labels, any_low_conf
+
+    def _match_figure_chunks(self, req: AnswerRequest) -> List[str]:
+        if not self.figure_matcher.available or not req.images:
+            return []
+        pinned: List[str] = []
+        for item in req.images:
+            if item.role == "option":
+                continue
+            img_bytes = self.ocr.decode_image_payload(item.model_dump())
+            if not img_bytes:
+                continue
+            fig_match = self.figure_matcher.match_image(img_bytes)
+            if fig_match is not None and fig_match.chunk_id and fig_match.chunk_id not in pinned:
+                pinned.append(fig_match.chunk_id)
+        return pinned
 
     def answer(
         self,
@@ -222,6 +251,7 @@ class RAGPipeline:
             self._cache.move_to_end(ckey)
             return cached
 
+        pinned_chunks = self._match_figure_chunks(req)
         question, options, diagram_labels, img_low_conf = self._process_images(req)
         qtype = route(question, options, req.type)
         contexts = self.retriever.retrieve(
@@ -229,10 +259,12 @@ class RAGPipeline:
             options=options,
             qtype=qtype,
             diagram_labels=diagram_labels,
+            pinned_chunk_ids=pinned_chunks or None,
             use_rerank=use_rerank,
             use_bm25=use_bm25,
             use_dense=use_dense,
             use_doc2query=use_doc2query,
+            expand_adjacent=(self.settings.max_model_len >= 4096),
         )
 
         try:
@@ -244,14 +276,24 @@ class RAGPipeline:
                     options,
                     contexts,
                     expand_ctx_fn=lambda: self.retriever.retrieve(
-                        question, options=options, qtype="single", k=5, diagram_labels=diagram_labels
+                        question,
+                        options=options,
+                        qtype="single",
+                        k=5,
+                        diagram_labels=diagram_labels,
+                        pinned_chunk_ids=pinned_chunks or None,
+                        expand_adjacent=True,
                     ),
                     deadline=deadline,
                 )
             elif qtype == "multi":
-                ans, conf = answer_multi(self.llm, self.settings, question, options, contexts)
+                ans, conf = answer_multi(
+                    self.llm, self.settings, question, options, contexts, deadline=deadline
+                )
             elif qtype == "tf":
-                ans, conf = answer_tf(self.llm, question, options, contexts)
+                ans, conf = answer_tf(
+                    self.llm, question, options, contexts, settings=self.settings, deadline=deadline
+                )
             else:
                 ans, conf = answer_calc(
                     self.llm, self.settings, question, options, contexts, deadline=deadline
@@ -337,6 +379,7 @@ class RAGPipeline:
 
         start = time.monotonic()
         deadline = time.time() + self.settings.deadline_s
+        pinned_chunks = self._match_figure_chunks(qa)
         question, _, labels, low_conf = self._process_images(qa)
         history = req.history[-4:]
         previous = next((turn.text for turn in reversed(history) if turn.role == "user"), "")
@@ -344,6 +387,7 @@ class RAGPipeline:
         contexts = self.retriever.retrieve(
             query,
             diagram_labels=labels,
+            pinned_chunk_ids=pinned_chunks or None,
             k=max(self.settings.context_top_k, 4),
             expand_adjacent=True,
         )
@@ -425,14 +469,19 @@ def create_app(pipeline: Optional[RAGPipeline] = None) -> FastAPI:
 
     @application.get("/info")
     def info() -> Dict[str, Any]:
+        total_b = pipe.settings.total_params_b()
+        total_exact = pipe.settings.total_params_exact()
         return {
             "models": pipe.settings.model_inventory(),
-            "total_params_b": pipe.settings.total_params_b(),
+            "total_params_b": total_b,
+            "total_params_exact": total_exact,
             "limit_params_b": 7.0,
-            "compliant": pipe.settings.total_params_b() < 7.0,
+            "limit_params_exact": MAX_PARAMS_EXACT,
+            "compliant": (total_b < 7.0 and total_exact <= MAX_PARAMS_EXACT),
             "backend_mode": pipe.llm.mode,
             "adapter_loaded": pipe.settings.lora_path is not None,
             "chunks_indexed": len(pipe.retriever.chunks),
+            "figures_indexed": len(pipe.figure_matcher.entries),
         }
 
     @application.post("/answer", response_model=AnswerResponse)

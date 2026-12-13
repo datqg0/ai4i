@@ -1,0 +1,48 @@
+{
+  "models_dir": "models",
+  "models": [
+    {
+      "path": "models\\embed",
+      "name": "embed",
+      "params_exact": 567754752,
+      "format": "pytorch_bin",
+      "files": [
+        "pytorch_model.bin"
+      ]
+    },
+    {
+      "path": "models\\llm",
+      "name": "llm",
+      "params_exact": 4022468096,
+      "format": "safetensors",
+      "files": [
+        "model-00001-of-00003.safetensors",
+        "model-00002-of-00003.safetensors",
+        "model-00003-of-00003.safetensors"
+      ]
+    },
+    {
+      "path": "models\\rerank",
+      "name": "rerank",
+      "params_exact": 567755777,
+      "format": "safetensors",
+      "files": [
+        "model.safetensors"
+      ]
+    },
+    {
+      "path": "system:tesseract-ocr-vie",
+      "name": "tesseract-ocr-vie",
+      "params_exact": 10000000,
+      "format": "lstm",
+      "files": []
+    }
+  ],
+  "has_weights": true,
+  "total_params_exact": 5167978625,
+  "total_params_b": 5.168,
+  "limit_params_exact": 7000000000,
+  "margin_params_exact": 1832021375,
+  "unmerged_lora_paths": [],
+  "compliant": true
+}

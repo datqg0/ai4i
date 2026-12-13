@@ -32,7 +32,99 @@
     "NRZ",
     "CRC",
     "baud",
-    "token"
+    "token",
+    "MCN",
+    "OSI",
+    "ISO 7498",
+    "TCP/IP",
+    "FTP",
+    "TELNET",
+    "SMTP",
+    "SNMP",
+    "DNS",
+    "UDP",
+    "ICMP",
+    "ARP",
+    "RARP",
+    "MMS",
+    "ISO/IEC 9506",
+    "VMD",
+    "VFD",
+    "FDL",
+    "FMS",
+    "LLI",
+    "HDLC",
+    "UART",
+    "TDMA",
+    "FDDI",
+    "ATM",
+    "IPX/SPX",
+    "Token Ring",
+    "Token Bus",
+    "IEEE 802.3",
+    "IEEE 802.4",
+    "IEEE 802.5",
+    "10BASE-F",
+    "100BASE-T4",
+    "100BASE-FX",
+    "HSE",
+    "High Speed Ethernet",
+    "Industrial Ethernet",
+    "MBP",
+    "IEC 1158-2",
+    "IEC 61158",
+    "IEC 61131-5",
+    "FISCO",
+    "OPC",
+    "DCOM",
+    "COM",
+    "CORBA",
+    "INTERBUS",
+    "WorldFIP",
+    "ControlNet",
+    "P-NET",
+    "Bitbus",
+    "LonWorks",
+    "EIB",
+    "ISO 11898",
+    "CAN 2.0A",
+    "CAN 2.0B",
+    "AFP",
+    "APM",
+    "FSK",
+    "RZ",
+    "Hamming",
+    "MTBF",
+    "STP",
+    "UTP",
+    "SMF",
+    "MMF",
+    "LAS",
+    "VCR",
+    "BEB",
+    "Binary Exponential Backoff",
+    "LRC",
+    "FCS",
+    "DPM1",
+    "DPM2",
+    "GSD",
+    "SYNC",
+    "FREEZE",
+    "DXB",
+    "SDN",
+    "SDA",
+    "SRD",
+    "CSRD",
+    "Polyethylen",
+    "Read Holding Registers",
+    "Get_Attributes_Single",
+    "REMOTE_VAR",
+    "USEND",
+    "URCV",
+    "EventNotification",
+    "Program Invocation",
+    "Explicit Messaging",
+    "Predefined Master/Slave"
   ],
   "synonyms": {
     "cáp xoắn cặp": [
@@ -109,6 +201,112 @@
       "Modbus-RTU",
       "Modbus-TCP",
       "Modbus-ASCII"
+    ],
+    "bus trường": [
+      "fieldbus",
+      "bus thiết bị",
+      "bus cảm biến",
+      "chấp hành"
+    ],
+    "bus hệ thống": [
+      "system bus",
+      "bus quá trình",
+      "bus điều khiển"
+    ],
+    "mạng công ty": [
+      "Fast Ethernet",
+      "FDDI",
+      "ATM"
+    ],
+    "mạng xí nghiệp": [
+      "Ethernet",
+      "Token-Ring",
+      "TCP/IP",
+      "IPX/SPX"
+    ],
+    "thời gian bit": [
+      "chu kỳ bit",
+      "TB",
+      "T_B",
+      "1/v"
+    ],
+    "thời gian lan truyền": [
+      "TS",
+      "T_S",
+      "Polyethylen",
+      "200.000.000"
+    ],
+    "khoảng cách hamming": [
+      "Hamming Distance",
+      "HD",
+      "parity bit",
+      "chẵn lẻ"
+    ],
+    "bit chẵn lẻ": [
+      "parity bit",
+      "1 chiều",
+      "2 chiều",
+      "HD"
+    ],
+    "đôi dây xoắn": [
+      "twisted pair",
+      "STP",
+      "UTP",
+      "phổ biến nhất",
+      "10BASE-T"
+    ],
+    "lớp ứng dụng": [
+      "Application layer",
+      "FTP",
+      "TELNET",
+      "SMTP",
+      "SNMP",
+      "DNS"
+    ],
+    "lớp internet": [
+      "Network layer",
+      "IP",
+      "ICMP",
+      "ARP",
+      "RARP"
+    ],
+    "định lý shannon": [
+      "Shannon",
+      "H log2",
+      "S/N",
+      "tỉ lệ tín hiệu nhiễu"
+    ],
+    "định lý nyquist": [
+      "Nyquist",
+      "2H log2"
+    ],
+    "sợi đơn chế độ": [
+      "SMF",
+      "Single-Mode Fiber",
+      "9 µm",
+      "100GHz"
+    ],
+    "sợi đa chế độ": [
+      "MMF",
+      "Multimode Fiber"
+    ],
+    "trở đầu cuối": [
+      "terminating resistance",
+      "điện trở kết thúc",
+      "120 Ohm",
+      "100 Ohm"
+    ],
+    "môi trường truyền dẫn": [
+      "phương tiện truyền dẫn",
+      "băng thông",
+      "lắp đặt"
+    ],
+    "chi phí": [
+      "giá thành"
+    ],
+    "kháng nhiễu": [
+      "bền vững",
+      "nhiễu"
     ]
   }
 }

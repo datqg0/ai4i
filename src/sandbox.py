@@ -250,13 +250,9 @@ def match_numeric_to_option(
         computed_dim, factor = UNIT_FACTORS[computed_unit.lower()]
         computed_base = computed_val * factor
 
-    best_key: Optional[str] = None
-    best_rel_err = float("inf")
-
-    for key, text in options.items():
-        extracted = extract_numbers_with_units(str(text))
+    def _score_extracted(extracted: list[Tuple[float, Optional[str], Optional[float]]]) -> float:
+        local_best = float("inf")
         for raw_val, opt_unit, opt_base in extracted:
-            # Candidate comparisons: raw-to-raw, and base-SI if dimensions align
             candidates = [(computed_val, raw_val)]
             if computed_base is not None and opt_base is not None and opt_unit in UNIT_FACTORS:
                 if UNIT_FACTORS[opt_unit][0] == computed_dim:
@@ -264,15 +260,42 @@ def match_numeric_to_option(
             elif opt_unit == "%" and 0.0 <= computed_val <= 1.0:
                 candidates.append((computed_val * 100.0, raw_val))
             elif opt_base is not None:
-                # Try matching computed_val directly as SI base against option's SI base
                 candidates.append((computed_val, opt_base))
 
             for a, b in candidates:
                 denom = max(abs(b), abs(a), 1e-9)
                 rel_err = abs(a - b) / denom
-                if rel_err < best_rel_err:
-                    best_rel_err = rel_err
-                    best_key = key
+                if rel_err < local_best:
+                    local_best = rel_err
+        return local_best
+
+    # Pass 1: prioritize primary leading value before any parenthetical explanation
+    best_key: Optional[str] = None
+    best_rel_err = float("inf")
+    for key, text in options.items():
+        s = str(text)
+        primary_part = s.split("(", 1)[0].strip() if "(" in s else s
+        extracted_primary = extract_numbers_with_units(primary_part)
+        if extracted_primary:
+            err = _score_extracted(extracted_primary)
+            if err < best_rel_err:
+                best_rel_err = err
+                best_key = key
+
+    if best_key is not None and best_rel_err <= 0.08:
+        confidence = max(0.5, min(0.99, 1.0 - best_rel_err * 5.0))
+        return best_key, round(confidence, 4)
+
+    # Pass 2: fallback over all numbers in each option text
+    best_key = None
+    best_rel_err = float("inf")
+    for key, text in options.items():
+        extracted = extract_numbers_with_units(str(text))
+        if extracted:
+            err = _score_extracted(extracted)
+            if err < best_rel_err:
+                best_rel_err = err
+                best_key = key
 
     if best_key is None or best_rel_err > 0.08:
         return None, 0.0
