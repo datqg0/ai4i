@@ -1,8 +1,7 @@
 # Submission Docker Compose: pulls prebuilt immutable tag from Docker Hub (do NOT add build: .)
-# NOTE: Replace DOCKERHUB_USERNAME with the verified Docker Hub account before final submission.
 services:
   ai4i-rag:
-    image: DOCKERHUB_USERNAME/ai4i26-rag:v1.0.0
+    image: datqg0/ai4i:v1.0.0
     container_name: ai4i26-rag
     ports:
       - "8000:8000"
