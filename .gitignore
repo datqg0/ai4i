@@ -13,3 +13,4 @@ index/figures/*.png
 *.tar.gz
 *.sha256
 *.pdf
+!submission/*.pdf

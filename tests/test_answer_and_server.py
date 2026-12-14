@@ -245,6 +245,24 @@ def test_chat_strips_think_tags_dedupes_sources_and_rejects_empty(monkeypatch):
         assert len(body["sources"]) == 1
 
 
+def test_web_chat_skip_explanation_avoids_explain_call(monkeypatch):
+    pipe = _build_test_pipeline()
+    called = []
+    monkeypatch.setattr(pipe, "_explain_answer", lambda *args, **kwargs: called.append(True) or "Giải thích")
+    with TestClient(create_app(pipe)) as client:
+        html = client.get("/").text
+        assert 'id="skip-explain"' in html
+        res = client.post("/chat", json={
+            "question": "Chuẩn nào dùng cáp xoắn cặp?",
+            "options": {"A": "10BASE-T", "B": "10BASE2"},
+            "explain": False,
+        })
+        assert res.status_code == 200
+        assert res.json()["text"] == "**Đáp án gợi ý**\n\nA. 10BASE-T"
+        assert res.json()["explanation"] is None
+        assert called == []
+
+
 def test_cli_infer_smoke(tmp_path: Path):
     q_file = tmp_path / "q.jsonl"
     a_file = tmp_path / "a.jsonl"

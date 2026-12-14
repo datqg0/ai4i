@@ -1,0 +1,10 @@
+{"id": "ask-docx-001", "type": "single", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "ask-docx-002", "type": "multi", "answer": ["A", "B", "C"], "expected": ["A", "B", "C"], "correct": true, "image_case": null}
+{"id": "ask-docx-003", "type": "single", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "ask-docx-004", "type": "calc", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "ask-docx-005", "type": "single", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "ask-docx-006", "type": "multi", "answer": ["A", "B", "C"], "expected": ["A", "B", "C"], "correct": true, "image_case": null}
+{"id": "ask-docx-007", "type": "single", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "ask-docx-008", "type": "single", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "ask-docx-009", "type": "tf", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "ask-docx-010", "type": "tf", "answer": ["B"], "expected": ["B"], "correct": true, "image_case": null}

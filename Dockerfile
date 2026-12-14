@@ -11,14 +11,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.lock /tmp/requirements.lock
 RUN pip3 install --no-cache-dir -r /tmp/requirements.lock && rm -f /tmp/requirements.lock
 
-# Enforce strict offline runtime from this point onward
+# Enforce strict offline runtime and < 7.0B budget defaults
 ENV HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
     HF_DATASETS_OFFLINE=1 \
     PYTHONUNBUFFERED=1 \
     TOKENIZERS_PARALLELISM=false \
+    AI4I_HOST=0.0.0.0 \
+    AI4I_PORT=8000 \
     AI4I_MODELS_DIR=/app/models \
-    AI4I_INDEX_DIR=/app/index
+    AI4I_INDEX_DIR=/app/index \
+    AI4I_RERANK_ENABLED=0 \
+    AI4I_MULTI_THRESHOLD=0.62 \
+    AI4I_VLM_ENABLED=1 \
+    AI4I_VLM_NAME=Qwen/Qwen3-VL-2B-Instruct \
+    AI4I_VLM_PARAMS_B=2.13
 
 WORKDIR /app
 COPY models/ /app/models/

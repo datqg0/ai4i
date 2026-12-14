@@ -14,6 +14,7 @@ const ui = {
   form: byId("composer"),
   question: byId("question"),
   type: byId("question-type"),
+  skipExplain: byId("skip-explain"),
   upload: byId("file-input"),
   attachments: byId("attachments"),
   send: byId("send"),
@@ -37,6 +38,7 @@ const state = {
   attachmentLoads: 0,
   pendingId: null,
   composerVersion: 0,
+  skipExplain: localStorage.getItem("ai4i-skip-explain") === "1",
 };
 
 const storage = new Promise((resolve, reject) => {
@@ -372,7 +374,7 @@ async function ask(chat, user, replyIndex) {
     const response = await fetch("/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...user.payload, history, images }),
+      body: JSON.stringify({ ...user.payload, history, images, explain: !state.skipExplain }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.text) {
@@ -456,6 +458,15 @@ ui.upload.addEventListener("change", () => {
   ui.upload.value = "";
 });
 byId("new-chat").addEventListener("click", () => selectChat(null));
+function syncSkipExplain() {
+  ui.skipExplain.setAttribute("aria-pressed", String(state.skipExplain));
+}
+ui.skipExplain.addEventListener("click", () => {
+  state.skipExplain = !state.skipExplain;
+  localStorage.setItem("ai4i-skip-explain", state.skipExplain ? "1" : "0");
+  syncSkipExplain();
+});
+syncSkipExplain();
 ui.menu.addEventListener("click", () => menu(!ui.shell.classList.contains("menu-open")));
 ui.backdrop.addEventListener("click", () => menu(false));
 document.addEventListener("keydown", (event) => {

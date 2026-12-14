@@ -1,0 +1,20 @@
+{"id": "img-001", "type": "single", "answer": ["B"], "expected": ["B"], "correct": true, "image_case": "diagram"}
+{"id": "img-002", "type": "single", "answer": ["C"], "expected": ["C"], "correct": true, "image_case": "diagram"}
+{"id": "img-003", "type": "single", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": "diagram"}
+{"id": "img-004", "type": "single", "answer": ["D"], "expected": ["D"], "correct": true, "image_case": "diagram"}
+{"id": "img-005", "type": "single", "answer": ["D"], "expected": ["D"], "correct": true, "image_case": "diagram"}
+{"id": "img-006", "type": "single", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": "diagram"}
+{"id": "img-007", "type": "multi", "answer": ["B", "D"], "expected": ["B", "D"], "correct": true, "image_case": "diagram"}
+{"id": "img-008", "type": "single", "answer": ["D"], "expected": ["D"], "correct": true, "image_case": "diagram"}
+{"id": "img-009", "type": "single", "answer": ["B"], "expected": ["B"], "correct": true, "image_case": "diagram"}
+{"id": "img-010", "type": "single", "answer": ["B"], "expected": ["B"], "correct": true, "image_case": "diagram"}
+{"id": "img-011", "type": "single", "answer": ["C"], "expected": ["C"], "correct": true, "image_case": "question_clean"}
+{"id": "img-012", "type": "calc", "answer": ["D"], "expected": ["D"], "correct": true, "image_case": "question_clean"}
+{"id": "img-013", "type": "tf", "answer": ["A"], "expected": ["ĐÚNG"], "correct": false, "image_case": "question_clean"}
+{"id": "img-014", "type": "single", "answer": ["D"], "expected": ["D"], "correct": true, "image_case": "question_noisy"}
+{"id": "img-015", "type": "multi", "answer": ["A", "C"], "expected": ["A", "C"], "correct": true, "image_case": "question_noisy"}
+{"id": "img-016", "type": "tf", "answer": ["B"], "expected": ["SAI"], "correct": false, "image_case": "question_noisy"}
+{"id": "img-017", "type": "single", "answer": ["B"], "expected": ["B"], "correct": true, "image_case": "options"}
+{"id": "img-018", "type": "single", "answer": ["C"], "expected": ["C"], "correct": true, "image_case": "options"}
+{"id": "img-019", "type": "multi", "answer": ["A", "D"], "expected": ["A", "D"], "correct": true, "image_case": "options"}
+{"id": "img-020", "type": "single", "answer": ["D"], "expected": ["D"], "correct": true, "image_case": "options"}

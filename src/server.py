@@ -80,6 +80,7 @@ class ChatTurn(BaseModel):
 
 class ChatRequest(AnswerRequest):
     history: List[ChatTurn] = Field(default_factory=list)
+    explain: bool = True
 
 
 class ChatResponse(BaseModel):
@@ -187,7 +188,7 @@ class RAGPipeline:
                 diagram_labels.extend(ocr_res.labels)
                 if vlm_desc:
                     diagram_labels.extend(
-                        w.strip(",.;:()") for w in vlm_desc.split() if len(w.strip(",.;:()")) >= 3
+                        re.findall(r"(?:Hình\s+\d+(?:\.\d+)?|\b[A-Z0-9][A-Za-z0-9_./-]{1,}\b)", vlm_desc)
                     )
 
             if item.role == "option" and item.label:
@@ -323,7 +324,7 @@ class RAGPipeline:
             images=req.images,
         )
         if qa.options or qa.type in VALID_TYPES or any(image.role == "option" for image in qa.images or []):
-            result = self.answer(qa, explain=True)
+            result = self.answer(qa, explain=req.explain)
             options = qa.options or {}
             choices = [f"{key}. {options[key]}" if options.get(key) else key for key in result["answer"]]
             text = "**Đáp án gợi ý**\n\n" + "\n".join(choices) if choices else "Mình chưa xác định được đáp án."
@@ -357,7 +358,12 @@ class RAGPipeline:
             "Viết đáp án trước. Sau đó viết một dòng có tiêu đề Giải thích "
             "rồi nêu căn cứ cụ thể trong một hoặc hai câu. "
             "Chỉ ra chi tiết trong hình hoặc giáo trình giúp suy ra đáp án.\n\n"
-            if qa.images else ""
+            if (qa.images and req.explain) else ""
+        )
+        concise_rule = (
+            "Trả lời ngắn gọn bằng tiếng Việt "
+            if req.explain
+            else "Trả lời cực ngắn gọn bằng tiếng Việt (1–2 câu, đi thẳng vào đáp án/kết luận chính, không giải thích dài) "
         )
         missing_diagram_note = (
             "Lưu ý: Nếu câu hỏi phụ thuộc chi tiết hình vẽ không có trong [Nội dung ảnh] hoặc Giáo trình, "
@@ -365,7 +371,7 @@ class RAGPipeline:
             if (qa.images and low_conf and not self.vlm.enabled) else ""
         )
         prompt = self.llm.format_chat(
-            "Bạn là trợ lý học môn mạng truyền thông công nghiệp. Trả lời ngắn gọn bằng tiếng Việt "
+            f"Bạn là trợ lý học môn mạng truyền thông công nghiệp. {concise_rule}"
             "CHỈ dựa vào các đoạn giáo trình bên dưới và ghi dẫn trang dạng [Trang N]. "
             "Tuyệt đối không suy đoán hay tự thêm tên chuẩn, thông số không có trong đoạn giáo trình; "
             "nếu tài liệu chưa nêu đủ thông tin cho ý nào, hãy nói rõ là tài liệu truy xuất chưa nêu. "
@@ -374,8 +380,9 @@ class RAGPipeline:
             f"Giáo trình\n{context}\n\nTrao đổi trước\n{earlier}\n\nCâu hỏi\n{question}",
             enable_thinking=False,
         )
+        max_reply_tokens = 320 if req.explain else 160
         try:
-            text = _strip_thinking(self.llm.generate_text(prompt, max_tokens=320)) if context else ""
+            text = _strip_thinking(self.llm.generate_text(prompt, max_tokens=max_reply_tokens)) if context else ""
         except ValueError as exc:
             if "exceed context window" not in str(exc):
                 raise
@@ -383,7 +390,7 @@ class RAGPipeline:
             raise HTTPException(422, "Câu hỏi và nội dung ảnh vượt dung lượng ngữ cảnh. Hãy rút gọn nội dung.") from exc
 
         explanation = None
-        if qa.images and text:
+        if qa.images and req.explain and text:
             heading = EXPLANATION_HEADING.search(text)
             if heading and text[:heading.start()].strip():
                 explanation = text[heading.end():].strip() or None

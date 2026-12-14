@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import pickle
 from collections import Counter
 from pathlib import Path
@@ -83,7 +84,9 @@ class DenseEmbedder:
             import torch
             from sentence_transformers import SentenceTransformer  # type: ignore
 
-            device = "cuda" if torch.cuda.is_available() else "cpu"
+            device = os.getenv("AI4I_EMBED_DEVICE", "").strip() or (
+                "cuda" if torch.cuda.is_available() else "cpu"
+            )
             self._st_model = SentenceTransformer(
                 str(model_dir), device=device, local_files_only=True
             )
@@ -465,13 +468,14 @@ class HybridRetriever:
             if len(non_figs) >= target_k:
                 candidates = non_figs + figs
 
-        # Inject matched figure chunks for diagram queries
+        # Inject matched figure chunk for diagram queries without displacing #1 RRF result
         if diagram_labels:
-            fig_hits = self.match_figures_by_labels(diagram_labels, top_k=2)
+            fig_hits = self.match_figures_by_labels(diagram_labels, top_k=1)
             seen_ids = {c.get("chunk_id") for c in candidates}
+            insert_pos = min(1, len(candidates))
             for fh in fig_hits:
                 if fh.get("chunk_id") not in seen_ids:
-                    candidates.insert(0, fh)
+                    candidates.insert(insert_pos, fh)
                     seen_ids.add(fh.get("chunk_id"))
 
         # Boost formula table chunks for calc questions

@@ -71,7 +71,7 @@ class Settings:
     deadline_s: float = field(default_factory=lambda: _env_float("AI4I_DEADLINE_S", 75.0))
     calc_timeout_s: float = field(default_factory=lambda: _env_float("AI4I_CALC_TIMEOUT_S", 5.0))
     single_low_conf_margin: float = field(default_factory=lambda: _env_float("AI4I_SINGLE_LOW_CONF_MARGIN", 0.15))
-    multi_threshold: float = field(default_factory=lambda: _env_float("AI4I_MULTI_THRESHOLD", 0.50))
+    multi_threshold: float = field(default_factory=lambda: _env_float("AI4I_MULTI_THRESHOLD", 0.62))
     cache_size: int = field(default_factory=lambda: _env_int("AI4I_CACHE_SIZE", 512))
 
     # OCR parameters

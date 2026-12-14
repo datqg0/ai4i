@@ -1,97 +1,91 @@
-# AI4Industry Challenge 2026 — Offline RAG + SLM System
+# AI4Industry Challenge 2026 (AI4I26) — Offline RAG + SLM (< 7.0B)
 
-Offline RAG + Small Language Model (< 7B total parameters) question-answering system for *Mạng truyền thông công nghiệp* (Hoàng Minh Sơn, 2006).
+Hệ thống Hỏi–Đáp kỹ thuật công nghiệp chạy **100% offline**, tuân thủ giới hạn **dưới 7.0B tham số gốc chưa lượng tử hóa** (`6.73B < 7.0B`), phục vụ tra cứu trắc nghiệm, Đúng/Sai, tính toán định lượng, câu hỏi ảnh/sơ đồ và hỏi–đáp tự do theo giáo trình *Mạng truyền thông công nghiệp* (Hoàng Minh Sơn, `Data-AI4I-Hackathon.pdf`).
 
-## Architecture Overview
-1. **Preparation Pipeline (`tools/`, offline/external AI allowed before match)**:
-   - Render 271-page scanned PDF to 200 DPI images (`tools/render_pages.py`)
-   - Vision OCR + optional Tesseract cross-check (`tools/ocr_book.py`)
-   - Diagram extraction & detailed verbal descriptions (`tools/extract_figures.py`)
-   - Cleaning, header-aware chunking, glossary/formula tables (`tools/clean_chunk.py`)
-   - `doc2query` enrichment (`tools/enrich_index.py`)
-   - Build FAISS + dual-BM25 (accented & accent-folded) index (`tools/build_index.py`)
-   - Chapter-split QA generation (`tools/generate_qa.py`) & synthetic image QA (`tools/make_image_questions.py`)
-2. **Competition Runtime (`src/`, strictly 100% offline inside Docker)**:
-   - FastAPI server (`src.server`) exposing `POST /answer`, `GET /health`, `GET /info`
-   - Batch CLI (`src.infer`) reading/writing JSONL
-   - Rule-based router (`single`, `multi`, `tf`, `calc`)
-   - Hybrid BM25 + dense retrieval + RRF + cross-encoder reranking (`src.retrieve`)
-   - 1-pass constrained logits for `single`/`multi`/`tf`; AST-sandboxed Python code execution + unit normalization for `calc`
-   - Offline Tesseract image OCR + glossary fuzzy correction for image-based questions
+## 1. Tính năng chính & Giới hạn
+- **4 dạng bài thi + Chat tự do:** Hỗ trợ `single`, `multi`, `tf`, `calc` (chạy mã Python trong sandbox AST + quy đổi đơn vị) và hội thoại `/chat` trích dẫn trang `[Trang N]`.
+- **Xử lý đa phương thức offline:** Kết hợp `Tesseract-5-vie` OCR (kèm sửa lỗi từ điển chuyên ngành) và `Qwen/Qwen3-VL-2B-Instruct` cho ảnh sơ đồ, đồ thị sóng, bảng tầng OSI và ảnh nghiêng/mờ.
+- **Nút "Bỏ giải thích" (`explain: false`):** Trả kết quả trực tiếp ngắn gọn trong 1–2 câu khi cần tốc độ cao.
+- **Giới hạn hiện tại:** Đạt hiệu năng cao trên `single`/`tf`/`calc` (`90–100%`), còn nhược điểm chọn dư ở một số câu `multi` tổng hợp (đang tiếp tục train LoRA v3 trên Kaggle để cải thiện sau nhánh nộp bài này).
 
-## Quick Start (Preparation)
+## 2. Kiến trúc & Cấu trúc thư mục
+```text
+ai4i/
+├── src/                   # Runtime FastAPI (/health, /info, /answer, /chat), CLI (src.infer), Web UI
+├── index/                 # Chỉ mục 720 chunks (chunks.jsonl, bm25.pkl, glossary.json)
+├── eval/                  # Bộ eval (dev, ask_docx, image_dev, qa_1000 splits, solo_arena)
+├── tools/                 # Pipeline chuẩn bị dữ liệu, tải model (<7B), làm giàu chỉ mục & build FAISS
+├── scripts/               # scripts/smoke_test.py kiểm tra HTTP/offline API
+├── submission/            # Audit, báo cáo PDF (report.pdf), evaluation_summary, validation, links
+├── tests/                 # 51 unit & compliance tests
+├── Dockerfile             # Image GPU CUDA 12.4 chạy offline
+├── docker-compose.yml     # Compose bản nộp kéo tag cố định từ Docker Hub
+├── docker-compose.dev.yml # Compose phát triển build từ source local
+└── .env.example           # Biến môi trường mẫu (không chứa secret)
+```
+
+## 3. Yêu cầu hệ thống & Ngân sách tham số (< 7.0B)
+| Thành phần | Model | Tham số gốc | License |
+|---|---|---:|---|
+| LLM chính | `Qwen/Qwen3-4B` (+ LoRA v2) | 4.02B | Apache-2.0 |
+| Embedding | `BAAI/bge-m3` | 0.57B | MIT |
+| OCR | `Tesseract-5-vie` | 0.01B | Apache-2.0 |
+| VLM sơ đồ | `Qwen/Qwen3-VL-2B-Instruct` (`AI4I_RERANK_ENABLED=0`) | 2.13B | Apache-2.0 |
+| **Tổng cộng** | **Cấu hình chuẩn** | **6.73B (< 7.0B)** | — |
+
+- **Môi trường Docker mục tiêu:** Linux `x86_64`, GPU NVIDIA >= 16GB VRAM (vLLM/Transformers CUDA 12.4) hoặc chạy local Windows GPU >= 4GB VRAM qua GGUF + `work/llama_vulkan` (`.\run_finetuned.cmd`).
+
+## 4. Chạy bản phát hành bằng Docker Compose
+> Lưu ý: Thay `DOCKERHUB_USERNAME` trong [docker-compose.yml](docker-compose.yml) bằng image đã đẩy lên Docker Hub trước khi chạy bản phát hành.
+
 ```bash
-# 1. Render PDF pages
-python -m tools.render_pages --pdf Data-AI4I-Hackathon.pdf --out work/pages
-
-# 2. OCR pages (requires API key in environment)
-python -m tools.ocr_book --pages work/pages --out work/ocr --provider openai
-
-# 3. Clean, chunk, enrich, and build index
-python -m tools.clean_chunk --ocr-dir work/ocr --out work/chunks_raw.jsonl
-python -m tools.enrich_index --chunks work/chunks_raw.jsonl --out work/chunks_enriched.jsonl --glossary index/glossary.json
-python -m tools.build_index --chunks work/chunks_enriched.jsonl --out-dir index --embed-model models/embed
-
-# 4. Download inference models (< 7B total)
-python -m tools.download_models --out-dir models
+docker compose config
+docker compose pull
+docker compose up -d --no-build
+docker compose ps
+python scripts/smoke_test.py --url http://127.0.0.1:8000
+docker compose down
 ```
 
-## Quick Start (Offline Docker Runtime)
-```bash
-docker build -t ai4i:final .
-docker run --rm --gpus all --network none --read-only --tmpfs /tmp -p 8000:8000 ai4i:final
+## 5. Giao diện API & Ví dụ Input/Output
+- **Kiểm tra hệ thống:** `GET /health` và `GET /info` (kiểm tra `"compliant": true`, `"total_params_b": 6.73`).
+- **Trả lời câu hỏi (`POST /answer`):**
+```json
+{
+  "question": "Một kênh băng thông 4 kHz cần đạt giới hạn lý thuyết 24 kbit/s. Theo Shannon, tỷ lệ S/N bằng bao nhiêu?",
+  "options": {"A": "63", "B": "15", "C": "31", "D": "64"},
+  "type": "calc"
+}
 ```
-
-## Chạy RAG với Data.pdf trên máy này
-
-Chạy các lệnh từ thư mục `ai4i` để dùng GTX 1650 qua Vulkan. RAG đã lập chỉ mục BM25 cho 570 đoạn giáo trình. Qwen3-4B GGUF 4-bit đọc các đoạn truy xuất và trả đáp án kèm số trang giáo trình trong trường `sources`.
-
-```powershell
-$env:PYTHONPATH = (Resolve-Path .\work\llama_vulkan).Path
-$env:GGML_VK_VISIBLE_DEVICES = '1'
-$env:AI4I_HOST = '127.0.0.1'
-$env:AI4I_BACKEND = 'llamacpp'
-$env:TESSDATA_PREFIX = (Resolve-Path .\work\tessdata).Path
-$env:AI4I_MAX_MODEL_LEN = '2048'
-$env:AI4I_EMBED_BACKEND = 'none'
-$env:AI4I_RERANK_ENABLED = '0'
-$env:AI4I_SINGLE_LOW_CONF_MARGIN = '0'
-& .\work\.venv-rag\Scripts\python.exe -m src.server
+Response:
+```json
+{"answer": ["A"], "type": "calc", "confidence": 0.95, "sources": [{"page": 69, "chunk_id": "p-084-01"}]}
 ```
+- **Hỏi đáp (`POST /chat`):** Hỗ trợ `"explain": false` để bỏ giải thích dài.
+- **Batch CLI:** `python -m src.infer --input eval/sample_dev.jsonl --output out.jsonl`.
 
-Mở `http://127.0.0.1:8000/docs` để gửi câu hỏi vào `/answer`. Để chấm cả bộ câu hỏi trước khi fine-tune, dùng cấu hình PowerShell ở trên và chạy lệnh sau thay cho lệnh mở server.
-
-```powershell
-& .\work\.venv-rag\Scripts\python.exe -m eval.run_eval --dataset eval/ask_docx.jsonl --direct --bm25-only --predictions eval/ask_predictions.jsonl
-```
-
-Dữ liệu và lệnh huấn luyện QLoRA với quota GPU nằm trong [hướng dẫn Kaggle](work/cloud_finetune/KAGGLE.md). Để xây lại cả chỉ mục và tệp SFT từ dữ liệu đã làm sạch, chạy `python -m work.data_clean.prepare_book`.
-
-### Chạy bản đã fine-tune trên Kaggle
-
-Job huấn luyện một epoch trên 117 mẫu SFT. Adapter đã chuyển sang GGUF tại `models/adapters/ai4i_qwen3_lora.gguf`.
-
+## 6. Cài đặt local, Tải model & Kiểm thử
+- **Chạy ngay trên máy Windows (GTX 1650 Vulkan + LoRA v2 + VLM CPU):**
 ```powershell
 .\run_finetuned.cmd
 ```
-
-Khi terminal báo máy chủ sẵn sàng, mở `http://127.0.0.1:8000/` để trò chuyện với AI4I. Bạn có thể chọn **Thử đề có ảnh** ngay trong giao diện hoặc tải ảnh đề bài của mình. Lịch sử trò chuyện lưu trong trình duyệt đang dùng.
-
-Tài liệu API mở tại `http://127.0.0.1:8000/docs`. Có thể đổi cổng bằng biến `AI4I_PORT` trước khi chạy nếu cổng 8000 đang có ứng dụng sử dụng. [Kết quả kiểm thử](eval/results.md)
-
-### Chấm bộ câu hỏi có ảnh
-
-Bộ [image_dev.jsonl](eval/image_dev.jsonl) gồm 10 câu từ sơ đồ giáo trình, 6 câu có đề trong ảnh và 4 câu có phương án trong ảnh. Mỗi câu có đáp án, giải thích và trang nguồn để đối chiếu.
-
-Sau khi chạy `run_finetuned.cmd`, mở một cửa sổ PowerShell khác tại thư mục `ai4i` rồi chạy lệnh dưới đây. Kết quả tách độ chính xác theo nhóm ảnh và lưu dự đoán từng câu.
-
-```powershell
-& .\work\.venv-rag\Scripts\python.exe -m eval.run_eval --dataset eval/image_dev.jsonl --url http://127.0.0.1:8000 --predictions eval/image_predictions.jsonl
-```
-
-## Quick Smoke Test (Local / Mock Backend)
+- **Tải trọng số HuggingFace đầy đủ cho Docker/vLLM (< 7.0B):**
 ```bash
-python -m pytest tests/
-AI4I_BACKEND=mock python -m eval.run_eval --dataset eval/sample_dev.jsonl --direct
+python -m tools.download_models --with-vlm --out-dir models
 ```
-"# ai4i" 
+- **Chạy kiểm thử & smoke test:**
+```powershell
+.\work\.venv-rag\Scripts\python.exe -m pytest tests\ -v
+$env:AI4I_BACKEND='mock'; $env:AI4I_RERANK_ENABLED='0'; $env:AI4I_VLM_ENABLED='0'
+.\work\.venv-rag\Scripts\python.exe scripts\smoke_test.py --direct
+```
+
+## 7. Biến môi trường chính & Xử lý sự cố
+Xem đầy đủ trong [.env.example](.env.example): `AI4I_HOST` (`0.0.0.0`), `AI4I_PORT` (`8000`), `AI4I_BACKEND` (`auto`/`vllm`/`transformers`/`llamacpp`/`mock`), `AI4I_RERANK_ENABLED` (`0` khi bật VLM), `AI4I_VLM_ENABLED` (`1`), `AI4I_MULTI_THRESHOLD` (`0.62`), `AI4I_LORA_PATH`.
+- Nếu lỗi `total_params_b >= 7.0`: kiểm tra `AI4I_RERANK_ENABLED=0` khi `AI4I_VLM_ENABLED=1`.
+- Nếu chạy 4GB VRAM bị OOM: đặt `AI4I_MAX_MODEL_LEN=2048`, `AI4I_VLM_N_GPU_LAYERS=0`, `AI4I_EMBED_DEVICE=cpu`.
+
+## 8. Kết quả thực nghiệm & Tài liệu hồ sơ
+- `dev.jsonl` (20): **100%** · `ask_docx.jsonl` (10): **100%** · `image_dev.jsonl` (20): **85.0%** (`diagram` 8/10) · `qa_1000_dev.jsonl` (105 Ch 3): **81.90%** · `qa_1000_holdout.jsonl` (92 Ch 5): **79.35%**.
+- Báo cáo slide PDF: [submission/report.pdf](submission/report.pdf)
+- Chi tiết thực nghiệm & kiểm thử: [submission/evaluation_summary.md](submission/evaluation_summary.md) · [submission/validation.md](submission/validation.md) · [submission/audit.md](submission/audit.md) · [submission/submission_links.md](submission/submission_links.md)

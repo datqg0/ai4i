@@ -1,0 +1,20 @@
+{"id": "dev-001", "type": "multi", "answer": ["A", "B", "D"], "expected": ["A", "B", "D"], "correct": true, "image_case": null}
+{"id": "dev-002", "type": "single", "answer": ["C"], "expected": ["C"], "correct": true, "image_case": null}
+{"id": "dev-003", "type": "tf", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "dev-004", "type": "tf", "answer": ["B"], "expected": ["B"], "correct": true, "image_case": null}
+{"id": "dev-005", "type": "single", "answer": ["B"], "expected": ["B"], "correct": true, "image_case": null}
+{"id": "dev-006", "type": "multi", "answer": ["A", "B", "D"], "expected": ["A", "B", "D"], "correct": true, "image_case": null}
+{"id": "dev-007", "type": "single", "answer": ["D"], "expected": ["D"], "correct": true, "image_case": null}
+{"id": "dev-008", "type": "tf", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "dev-009", "type": "multi", "answer": ["A", "C", "D"], "expected": ["A", "C", "D"], "correct": true, "image_case": null}
+{"id": "dev-010", "type": "single", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "dev-011", "type": "multi", "answer": ["B", "D"], "expected": ["B", "D"], "correct": true, "image_case": null}
+{"id": "dev-012", "type": "single", "answer": ["C"], "expected": ["C"], "correct": true, "image_case": null}
+{"id": "dev-013", "type": "tf", "answer": ["B"], "expected": ["B"], "correct": true, "image_case": null}
+{"id": "dev-014", "type": "single", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "dev-015", "type": "single", "answer": ["C"], "expected": ["C"], "correct": true, "image_case": null}
+{"id": "dev-016", "type": "single", "answer": ["D"], "expected": ["D"], "correct": true, "image_case": null}
+{"id": "dev-017", "type": "tf", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}
+{"id": "dev-018", "type": "single", "answer": ["B"], "expected": ["B"], "correct": true, "image_case": null}
+{"id": "dev-019", "type": "calc", "answer": ["C"], "expected": ["C"], "correct": true, "image_case": null}
+{"id": "dev-020", "type": "calc", "answer": ["A"], "expected": ["A"], "correct": true, "image_case": null}

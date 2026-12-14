@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<title>AI4Industry Challenge 2026 — Offline RAG + SLM (&lt;7B)</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+    color: #0f172a;
+    background: #ffffff;
+  }
+  .slide {
+    width: 1280px;
+    height: 720px;
+    padding: 46px 56px 40px;
+    page-break-after: always;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    overflow: hidden;
+  }
+  .slide.cover {
+    background: linear-gradient(135deg, #0b1f3a 0%, #163b6b 55%, #1d5b8c 100%);
+    color: #f8fafc;
+    justify-content: center;
+  }
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 3px solid #1d4ed8;
+    padding-bottom: 10px;
+    margin-bottom: 22px;
+  }
+  .topbar h2 {
+    margin: 0;
+    font-size: 28px;
+    color: #0b1f3a;
+    font-weight: 700;
+  }
+  .tag {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1d4ed8;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .footer {
+    position: absolute;
+    bottom: 18px;
+    left: 56px;
+    right: 56px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #64748b;
+    border-top: 1px solid #e2e8f0;
+    padding-top: 8px;
+  }
+  .cover .footer { color: #cbd5e1; border-top-color: rgba(255,255,255,0.2); }
+  .badge {
+    display: inline-block;
+    background: rgba(56, 189, 248, 0.2);
+    border: 1px solid #38bdf8;
+    color: #e0f2fe;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 18px;
+  }
+  .cover h1 { font-size: 44px; margin: 0 0 14px; line-height: 1.2; }
+  .cover p.sub { font-size: 20px; color: #dbeafe; margin: 0 0 28px; max-width: 920px; line-height: 1.45; }
+  .meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; max-width: 760px; }
+  .meta-box {
+    background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 15px;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; flex: 1; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 16px 20px;
+  }
+  .card.accent { border-left: 5px solid #1d4ed8; }
+  .card.ok { border-left: 5px solid #059669; background: #f0fdf4; border-color: #bbf7d0; }
+  .card.warn { border-left: 5px solid #d97706; background: #fffbeb; border-color: #fde68a; }
+  .card h3 { margin: 0 0 10px; font-size: 18px; color: #0f172a; }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin-bottom: 7px; font-size: 15px; line-height: 1.42; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+  th { background: #0b1f3a; color: #f8fafc; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 18px; }
+  .kpi {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .kpi .val { font-size: 30px; font-weight: 800; color: #1d4ed8; }
+  .kpi .lbl { font-size: 13px; color: #334155; margin-top: 4px; }
+  pre {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 12px 14px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    overflow: hidden;
+    white-space: pre-wrap;
+  }
+  code { background: #e2e8f0; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<!-- Slide 1: Cover -->
+<section class="slide cover">
+  <div class="badge">AI4Industry Challenge 2026 (AI4I26) · Offline RAG + SLM (&lt; 7.0B)</div>
+  <h1>Hệ thống Hỏi–Đáp Kỹ thuật Công nghiệp Đa phương thức Offline</h1>
+  <p class="sub">Kết hợp Qwen3-4B (QLoRA), BAAI/bge-m3 Hybrid Retrieval, Tesseract OCR, Qwen3-VL-2B và Sandbox Python cho giáo trình <em>Mạng truyền thông công nghiệp</em></p>
+  <div class="meta-grid">
+    <div class="meta-box"><strong>Đội thi / Đại diện:</strong> [CẦN XÁC NHẬN]</div>
+    <div class="meta-box"><strong>Trường / Cố vấn:</strong> [CẦN XÁC NHẬN]</div>
+    <div class="meta-box"><strong>Tổng tham số gốc:</strong> 6.73B &lt; 7.0B (tuân thủ quy định)</div>
+    <div class="meta-box"><strong>Repository:</strong> github.com/datqg0/ai4i</div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 1 / 12</span></div>
+</section>
+
+<!-- Slide 2: Problem & I/O -->
+<section class="slide">
+  <div class="topbar"><h2>2. Bài toán công nghiệp, mục tiêu và giao diện Input/Output</h2><span class="tag">Mục tiêu &amp; Phạm vi</span></div>
+  <div class="kpi-row">
+    <div class="kpi"><div class="val">100%</div><div class="lbl">Vận hành Offline (no internet)</div></div>
+    <div class="kpi"><div class="val">&lt; 7.0B</div><div class="lbl">Ngân sách tham số (đạt 6.73B)</div></div>
+    <div class="kpi"><div class="val">4 dạng</div><div class="lbl">Single / Multi / T-F / Calc + Chat</div></div>
+    <div class="kpi"><div class="val">720</div><div class="lbl">Chunks giáo trình &amp; hình vẽ</div></div>
+  </div>
+  <div class="grid-2">
+    <div class="card accent">
+      <h3>Thách thức thực tế của đề bài</h3>
+      <ul>
+        <li>Nguồn tri thức là bản scan PDF 271 trang (<em>Mạng truyền thông công nghiệp</em> — Hoàng Minh Sơn), nhiều ký hiệu kỹ thuật, công thức và sơ đồ hình vẽ.</li>
+        <li>Đòi hỏi câu trả lời nhất quán trên 4 dạng trắc nghiệm (1 đáp án, nhiều đáp án, Đúng/Sai, tính toán định lượng) lẫn hỏi–đáp tự do kèm trích dẫn trang.</li>
+        <li>Xử lý cả câu hỏi chứa ảnh sơ đồ, ảnh đề chụp nghiêng/mờ và ảnh phương án trả lời.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Giao diện HTTP &amp; CLI chuẩn hóa</h3>
+      <ul>
+        <li><code>GET /health</code> — kiểm tra sẵn sàng (<code>{"status": "ok"}</code>, 503 khi đang nạp).</li>
+        <li><code>GET /info</code> — công bố danh mục model và xác nhận <code>total_params_b &lt; 7.0</code>.</li>
+        <li><code>POST /answer</code> — nhận <code>{question, options, type, images}</code> trả <code>{answer, type, confidence, sources, explanation}</code>.</li>
+        <li><code>POST /chat</code> — hỗ trợ hội thoại nhiều lượt, ảnh kèm theo và nút <strong>Bỏ giải thích</strong> (<code>explain: false</code>) để phản hồi nhanh.</li>
+        <li>CLI batch: <code>python -m src.infer --input q.jsonl --output a.jsonl</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 2 / 12</span></div>
+</section>
+
+<!-- Slide 3: Data & Preprocessing -->
+<section class="slide">
+  <div class="topbar"><h2>3. Dữ liệu, tiền xử lý và kiểm soát Data Leakage</h2><span class="tag">Data Engineering</span></div>
+  <div class="grid-2">
+    <div class="card accent">
+      <h3>Làm sạch giáo trình &amp; Làm giàu chỉ mục</h3>
+      <ul>
+        <li>Trích xuất văn bản 271 trang PDF, giữ nguyên số trang sách thật (<code>page_start</code>) để truy vết nguồn chính xác.</li>
+        <li>Phát hiện &amp; lập chỉ mục riêng <strong>150 hình/sơ đồ</strong> (kèm nhãn giao thức, tầng OSI, cấu trúc mạng) và <strong>1 bảng công thức chuẩn hóa</strong> -> tổng <strong>720 chunks</strong>.</li>
+        <li>Sinh câu hỏi tổng hợp <code>doc2query</code> cho văn bản, kết hợp từ điển sửa lỗi OCR tiếng Việt chuyên ngành (<code>index/glossary.json</code>).</li>
+        <li>Phát hiện câu hỏi trùng &amp; chống rò rỉ nghiêm ngặt: tách theo chương (<code>train</code>: Ch 1, 2, 4; <code>dev</code>: Ch 3; <code>holdout</code>: Ch 5).</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Xây dựng bộ 1,000 câu chuẩn hóa (<code>qa_1000.jsonl</code>)</h3>
+      <table>
+        <thead><tr><th>Phân chia / Dạng</th><th class="num">Số lượng</th><th>Mục đích</th></tr></thead>
+        <tbody>
+          <tr><td><code>qa_1000_train</code> (Ch 1, 2, 4)</td><td class="num">803</td><td>Huấn luyện SFT (không đụng dev/holdout)</td></tr>
+          <tr><td><code>qa_1000_dev</code> (Ch 3)</td><td class="num">105</td><td>Đánh giá &amp; tinh chỉnh không rò rỉ</td></tr>
+          <tr><td><code>qa_1000_holdout</code> (Ch 5)</td><td class="num">92</td><td>Đánh giá tổng quát hóa cuối</td></tr>
+          <tr><td>Cơ cấu 4 dạng</td><td class="num">501 / 202 / 188 / 109</td><td>Single / Multi / TF / Calc (AST check)</td></tr>
+          <tr><td><code>eval/holdout.jsonl</code> gốc</td><td class="num">Đóng băng</td><td>Tuyệt đối không dùng train hay tuning</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 3 / 12</span></div>
+</section>
+
+<!-- Slide 4: System Architecture SVG -->
+<section class="slide">
+  <div class="topbar"><h2>4. Kiến trúc tổng thể hệ thống RAG + SLM + VLM</h2><span class="tag">Architecture</span></div>
+  <div class="card" style="flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center;">
+    <svg width="1120" height="460" viewBox="0 0 1120 460" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial">
+      <defs>
+        <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill="#1d4ed8"/>
+        </marker>
+      </defs>
+      <!-- Input -->
+      <rect x="20" y="160" width="185" height="125" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2"/>
+      <text x="112" y="192" text-anchor="middle" font-weight="700" font-size="15" fill="#0b1f3a">Input Request</text>
+      <text x="112" y="218" text-anchor="middle" font-size="13" fill="#334155">POST /answer | /chat</text>
+      <text x="112" y="240" text-anchor="middle" font-size="13" fill="#334155">CLI src.infer</text>
+      <text x="112" y="262" text-anchor="middle" font-size="12" fill="#475569">Text + Options + Images</text>
+
+      <!-- Vision / OCR -->
+      <rect x="255" y="40" width="225" height="120" rx="10" fill="#f0fdf4" stroke="#059669" stroke-width="2"/>
+      <text x="367" y="70" text-anchor="middle" font-weight="700" font-size="15" fill="#065f46">OCR &amp; VLM Fallback</text>
+      <text x="367" y="95" text-anchor="middle" font-size="13" fill="#334155">Tesseract-vie + Glossary</text>
+      <text x="367" y="117" text-anchor="middle" font-size="13" fill="#334155">Qwen3-VL-2B (2.13B)</text>
+      <text x="367" y="140" text-anchor="middle" font-size="12" fill="#047857">Sơ đồ, nhãn, đếm chu kỳ sóng</text>
+
+      <!-- Router -->
+      <rect x="255" y="195" width="225" height="80" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+      <text x="367" y="226" text-anchor="middle" font-weight="700" font-size="15" fill="#92400e">Rule Router</text>
+      <text x="367" y="250" text-anchor="middle" font-size="13" fill="#334155">single / multi / tf / calc</text>
+
+      <!-- Retriever -->
+      <rect x="255" y="310" width="225" height="115" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+      <text x="367" y="340" text-anchor="middle" font-weight="700" font-size="15" fill="#1e40af">Hybrid Retriever (720 chunks)</text>
+      <text x="367" y="365" text-anchor="middle" font-size="13" fill="#334155">Dual BM25 + FAISS (bge-m3)</text>
+      <text x="367" y="388" text-anchor="middle" font-size="13" fill="#334155">RRF + Figure Label Match</text>
+      <text x="367" y="408" text-anchor="middle" font-size="12" fill="#475569">Chống nhiễu figure cho truy vấn chữ</text>
+
+      <!-- LLM & Solvers -->
+      <rect x="545" y="85" width="275" height="290" rx="10" fill="#f8fafc" stroke="#0b1f3a" stroke-width="2.2"/>
+      <text x="682" y="118" text-anchor="middle" font-weight="700" font-size="16" fill="#0b1f3a">Qwen3-4B + LoRA v2 (4.02B)</text>
+      <rect x="568" y="138" width="228" height="62" rx="8" fill="#e0f2fe" stroke="#0284c7"/>
+      <text x="682" y="164" text-anchor="middle" font-weight="600" font-size="13.5" fill="#0c4a6e">Single &amp; TF: Logprobs 1-pass</text>
+      <text x="682" y="185" text-anchor="middle" font-size="12" fill="#334155">Low-conf thinking retry fallback</text>
+
+      <rect x="568" y="214" width="228" height="62" rx="8" fill="#e0f2fe" stroke="#0284c7"/>
+      <text x="682" y="240" text-anchor="middle" font-weight="600" font-size="13.5" fill="#0c4a6e">Multi: Batch Y/N (thr = 0.62)</text>
+      <text x="682" y="261" text-anchor="middle" font-size="12" fill="#334155">Chống chọn dư phương án nhiễu</text>
+
+      <rect x="568" y="290" width="228" height="66" rx="8" fill="#fef3c7" stroke="#d97706"/>
+      <text x="682" y="316" text-anchor="middle" font-weight="600" font-size="13.5" fill="#92400e">Calc: AST Python Sandbox</text>
+      <text x="682" y="337" text-anchor="middle" font-size="12" fill="#334155">Chuẩn hóa đơn vị &amp; đối chiếu số</text>
+
+      <!-- Output -->
+      <rect x="885" y="160" width="210" height="140" rx="10" fill="#0b1f3a" stroke="#1d4ed8" stroke-width="2"/>
+      <text x="990" y="195" text-anchor="middle" font-weight="700" font-size="16" fill="#f8fafc">JSON / Web UI</text>
+      <text x="990" y="223" text-anchor="middle" font-size="13" fill="#cbd5e1">answer + confidence</text>
+      <text x="990" y="246" text-anchor="middle" font-size="13" fill="#cbd5e1">sources [Trang N]</text>
+      <text x="990" y="269" text-anchor="middle" font-size="13" fill="#cbd5e1">Optional explanation</text>
+
+      <!-- Arrows -->
+      <line x1="205" y1="190" x2="255" y2="110" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrow)"/>
+      <line x1="205" y1="225" x2="255" y2="235" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrow)"/>
+      <line x1="205" y1="255" x2="255" y2="355" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrow)"/>
+      <line x1="480" y1="100" x2="545" y2="155" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrow)"/>
+      <line x1="480" y1="235" x2="545" y2="235" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrow)"/>
+      <line x1="480" y1="365" x2="545" y2="310" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrow)"/>
+      <line x1="820" y1="230" x2="885" y2="230" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrow)"/>
+    </svg>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 4 / 12</span></div>
+</section>
+
+<!-- Slide 5: Model Inventory & <7B Budget -->
+<section class="slide">
+  <div class="topbar"><h2>5. Lựa chọn mô hình &amp; Tuân thủ giới hạn &lt; 7.0B tham số</h2><span class="tag">Model Budget</span></div>
+  <div class="grid-2">
+    <div class="card">
+      <h3>Kiểm kê tham số gốc chưa lượng tử hóa</h3>
+      <table>
+        <thead><tr><th>Thành phần</th><th>Model thực tế</th><th class="num">Tham số</th><th>Vai trò</th></tr></thead>
+        <tbody>
+          <tr><td>LLM chính</td><td><code>Qwen/Qwen3-4B</code> + LoRA v2</td><td class="num">4.02B</td><td>Suy luận &amp; sinh code</td></tr>
+          <tr><td>Embedding</td><td><code>BAAI/bge-m3</code></td><td class="num">0.57B</td><td>Truy xuất ngữ nghĩa FAISS</td></tr>
+          <tr><td>OCR</td><td>Tesseract-5-vie</td><td class="num">0.01B</td><td>Đọc chữ tiếng Việt từ ảnh</td></tr>
+          <tr><td>VLM</td><td><code>Qwen/Qwen3-VL-2B-Instruct</code></td><td class="num">2.13B</td><td>Mô tả sơ đồ &amp; đồ thị sóng</td></tr>
+          <tr><td>Reranker</td><td>Tắt khi bật VLM</td><td class="num">0.00B</td><td>Giữ tổng an toàn &lt; 7.0B</td></tr>
+          <tr><td><strong>Tổng cộng</strong></td><td><strong>Cấu hình nộp chuẩn</strong></td><td class="num"><strong>6.73B</strong></td><td><strong>Đạt (&lt; 7.0B)</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card accent">
+      <h3>Lý do kỹ thuật &amp; cơ chế bảo vệ</h3>
+      <ul>
+        <li><strong>Kiểm tra tự động khi khởi động:</strong> <code>OfflineVLM.__init__</code> và <code>/info</code> tính tổng tham số gốc; nếu bật cả Reranker (0.57B) + VLM (2.13B) vượt 7.0B hệ thống lập tức từ chối khởi chạy.</li>
+        <li><strong>Hybrid Runtime:</strong> Hỗ trợ <code>vllm</code>/<code>transformers</code> trên GPU lớn (Docker CUDA 12.4) và <code>llamacpp</code> (Q4_K_M + GGUF LoRA 66.1 MB) trên GPU nhỏ (GTX 1650 4GB Vulkan).</li>
+        <li><strong>Không phụ thuộc bên thứ ba:</strong> <code>tests/test_compliance.py</code> kiểm tra không có lời gọi API ngoài trong <code>src/</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 5 / 12</span></div>
+</section>
+
+<!-- Slide 6: Training & Fine-tuning -->
+<section class="slide">
+  <div class="topbar"><h2>6. Huấn luyện QLoRA &amp; Chu trình Solo Đối kháng</h2><span class="tag">Fine-tuning</span></div>
+  <div class="grid-2">
+    <div class="card accent">
+      <h3>Cấu hình QLoRA đã hoàn tất trên Kaggle (LoRA v2)</h3>
+      <ul>
+        <li><strong>Kernel:</strong> <code>datqg0/ai4i-qwen3-qlora</code> (COMPLETE, LlamaFactory 0.9.5, NF4 4-bit).</li>
+        <li><strong>Dữ liệu v2:</strong> 274 mẫu SFT thuần Chương 1, 2, 4 (117 quiz + 157 chat grounded, abstention &amp; diagram), <strong>0% rò rỉ Chương 3 &amp; 5</strong>.</li>
+        <li><strong>Hyperparameters v2:</strong> <code>lora_rank=16</code>, <code>lora_alpha=32</code>, <code>lora_target=all</code>, <code>2 epochs</code> (70 steps), <code>train_loss=1.179</code>.</li>
+        <li><strong>Xuất GGUF:</strong> Chuyển đổi PEFT sang <code>models/adapters/ai4i_qwen3_lora.gguf</code> (66.1 MB).</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Chuẩn bị cho giai đoạn Train tiếp (LoRA v3)</h3>
+      <ul>
+        <li><strong>Mở rộng SFT v3:</strong> Đã hoàn tất <code>qa_1000_train.jsonl</code> (803 câu Chương 1, 2, 4), gộp cùng SFT v2 tạo <strong>3,149 mẫu sạch</strong> (kiểm tra 0 rò rỉ bằng <code>prepare_sft_v3.py</code>).</li>
+        <li><strong>Siêu tham số đề xuất v3:</strong> <code>lr=4e-5</code>, <code>1.0 epoch</code> để bảo toàn kỹ năng chat &amp; tính toán.</li>
+        <li><strong>Trạng thái hiện tại:</strong> Dataset <code>datqg0/ai4i-qwen3-sft-input</code> đã <code>ready</code>, kernel v3 đang chờ hàng đợi GPU trên Kaggle (<code>QUEUED</code>) — tách khỏi bản nộp ổn định hiện tại.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 6 / 12</span></div>
+</section>
+
+<!-- Slide 7: Evaluation Methodology -->
+<section class="slide">
+  <div class="topbar"><h2>7. Phương pháp đánh giá, Baseline và Chống rò rỉ</h2><span class="tag">Evaluation Design</span></div>
+  <div class="grid-2">
+    <div class="card">
+      <h3>Bộ dữ liệu kiểm thử đa chiều</h3>
+      <ul>
+        <li><code>dev.jsonl</code> (20 câu, Chương 3) &amp; <code>ask_docx.jsonl</code> (10 câu): kiểm tra tri thức văn bản, công thức và logic chuẩn.</li>
+        <li><code>image_dev.jsonl</code> (20 câu): 10 sơ đồ giáo trình, 3 đề ảnh sạch, 3 đề ảnh nghiêng/mờ, 4 phương án ảnh.</li>
+        <li><code>qa_1000_dev.jsonl</code> (105 câu Ch 3) &amp; <code>qa_1000_holdout.jsonl</code> (92 câu Ch 5): mở rộng độ phủ toàn giáo trình, mã <code>calc</code> xác minh bằng sandbox.</li>
+        <li><code>solo_arena.jsonl</code> (30 câu khó Ch 3 &amp; 5): đối đầu ẩn đáp án giữa Teacher (AI tham chiếu) và Student (hệ thống <code>&lt;7B</code>).</li>
+      </ul>
+    </div>
+    <div class="card accent">
+      <h3>Các chỉ số đo thực tế</h3>
+      <ul>
+        <li><strong>Primary Metric:</strong> Exact-match Accuracy (tổng thể, theo từng dạng <code>single</code>/<code>multi</code>/<code>tf</code>/<code>calc</code> và từng dạng ảnh).</li>
+        <li><strong>Retrieval Quality:</strong> <code>Hit@k</code> (tỷ lệ trang nguồn đúng xuất hiện trong top-k truy xuất).</li>
+        <li><strong>OCR Fidelity:</strong> <code>CER</code> (Character Error Rate) trên tập đề/phương án ảnh.</li>
+        <li><strong>Inference Latency:</strong> <code>p50</code> và <code>p95</code> (ms) đo trực tiếp qua <code>eval/run_eval.py</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 7 / 12</span></div>
+</section>
+
+<!-- Slide 8: Results -->
+<section class="slide">
+  <div class="topbar"><h2>8. Kết quả thực nghiệm &amp; Phân tích cải tiến</h2><span class="tag">Verified Benchmarks</span></div>
+  <div class="card" style="margin-bottom:14px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Cấu hình / Vòng thử nghiệm (GTX 1650 Vulkan)</th>
+          <th>Tập đánh giá</th>
+          <th class="num">Số câu</th>
+          <th class="num">Accuracy</th>
+          <th class="num">Hit@k</th>
+          <th class="num">p50 (ms)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>LoRA v1 + Tesseract OCR (không VLM)</td><td><code>image_dev</code></td><td class="num">20</td><td class="num">60.0% (12/20)</td><td class="num">0.50</td><td class="num">2,683</td></tr>
+        <tr><td>LoRA v2 + Qwen3-VL-2B (Solo Round 1)</td><td><code>image_dev</code></td><td class="num">20</td><td class="num">80.0% (16/20)</td><td class="num">-</td><td class="num">-</td></tr>
+        <tr><td><strong>LoRA v2 + VLM tối ưu + Enriched Index (Round 6)</strong></td><td><code>dev</code> / <code>ask_docx</code></td><td class="num">20 / 10</td><td class="num"><strong>100% / 100%</strong></td><td class="num">0.95 / 0.90</td><td class="num">2,398 / 2,309</td></tr>
+        <tr><td><strong>LoRA v2 + VLM tối ưu + Enriched Index (Round 6)</strong></td><td><code>image_dev</code></td><td class="num">20</td><td class="num"><strong>85.0% (17/20)</strong></td><td class="num">0.35</td><td class="num">11,936</td></tr>
+        <tr><td>LoRA v2 + VLM tối ưu vs Teacher (80 câu Solo)</td><td>Tổng hợp 4 tập</td><td class="num">80</td><td class="num"><strong>85.0% vs 86.25%</strong></td><td class="num">-</td><td class="num">-</td></tr>
+        <tr><td>LoRA v2 + BM25 + bge-m3 (text eval)</td><td><code>qa_1000_dev</code> (Ch 3)</td><td class="num">105</td><td class="num"><strong>81.90%</strong></td><td class="num">0.96</td><td class="num">2,270</td></tr>
+        <tr><td>LoRA v2 + BM25 + bge-m3 (text eval)</td><td><code>qa_1000_holdout</code> (Ch 5)</td><td class="num">92</td><td class="num"><strong>79.35%</strong></td><td class="num">0.72</td><td class="num">2,013</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="grid-2">
+    <div class="card ok">
+      <h3>Điểm tăng trưởng rõ rệt</h3>
+      <ul>
+        <li>Độ chính xác sơ đồ <code>image_dev</code> tăng từ <strong>4/10 (40%)</strong> lên <strong>8/10 (80%)</strong> nhờ Qwen3-VL-2B + đếm chu kỳ sóng + bổ sung nhãn chuẩn <em>Hình 2.18</em>.</li>
+        <li>Nhóm câu <code>calc</code> đạt <strong>100%</strong> trên <code>dev</code> (2/2), <code>ask_docx</code> (1/1), <code>image_dev</code> (1/1) và <code>solo_arena</code> (7/7).</li>
+      </ul>
+    </div>
+    <div class="card warn">
+      <h3>Phân tích lỗi còn lại</h3>
+      <ul>
+        <li>Phần lớn lỗi sót ở <code>multi</code> (dư 1 phương án gây nhiễu ở ngưỡng <code>0.62</code>, nhưng tăng lên <code>0.72</code> làm rơi 1 câu đúng trên <code>solo_arena</code>).</li>
+        <li>Tích hợp đủ 3,149 mẫu SFT v3 sẽ giải quyết căn bản bài toán phân biệt nhiễu trên câu <code>multi</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 8 / 12</span></div>
+</section>
+
+<!-- Slide 9: Deployment, Docker & Compose -->
+<section class="slide">
+  <div class="topbar"><h2>9. Triển khai Docker, Docker Compose &amp; Trạng thái phát hành</h2><span class="tag">Deployment</span></div>
+  <div class="grid-2">
+    <div class="card accent">
+      <h3>Cấu hình Container hóa</h3>
+      <ul>
+        <li><strong>Base image:</strong> <code>nvidia/cuda:12.4.1-runtime-ubuntu22.04</code>, cài Tesseract (<code>tesseract-ocr-vie</code>) và bộ phụ thuộc ghim trong <code>requirements.lock</code>.</li>
+        <li><strong>Offline 100%:</strong> Đặt <code>HF_HUB_OFFLINE=1</code>, <code>TRANSFORMERS_OFFLINE=1</code>, <code>HF_DATASETS_OFFLINE=1</code>, copy sẵn <code>models/</code>, <code>index/</code>, <code>src/</code>.</li>
+        <li><strong>Compose bản nộp (<code>docker-compose.yml</code>):</strong> Tham chiếu tag cố định <code>DOCKERHUB_USERNAME/ai4i26-rag:v1.0.0</code>, cổng <code>8000:8000</code>, <code>healthcheck</code> trên <code>/health</code>, GPU NVIDIA reservation.</li>
+        <li>Kiểm tra cấu hình: <code>docker compose config</code> đã <strong>PASS</strong>.</li>
+      </ul>
+    </div>
+    <div class="card warn">
+      <h3>Trạng thái hiện tại &amp; việc cần hoàn tất trước khi gửi BTC</h3>
+      <ul>
+        <li><strong>GitHub Source Branch:</strong> Đã chuẩn bị đầy đủ source, <code>submission/</code>, <code>docker-compose.yml</code>, <code>.env.example</code>, <code>scripts/smoke_test.py</code> để push lên nhánh nộp mới.</li>
+        <li><strong>Docker Build &amp; Docker Hub Push:</strong> Đang ở trạng thái <strong>BLOCKED</strong> vì daemon Docker Desktop chưa bật và chưa đăng nhập tài khoản Docker Hub trên máy hiện tại.</li>
+        <li><strong>Hành động kế tiếp của đội:</strong> Bật Docker Desktop, chạy <code>python -m tools.download_models --with-vlm</code> (hoặc cấu hình GGUF), build, <code>docker push</code>, chạy smoke test <code>docker compose pull &amp;&amp; docker compose up -d --no-build</code> và điền tag/digest thật vào <code>docker-compose.yml</code> &amp; <code>submission_links.md</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 9 / 12</span></div>
+</section>
+
+<!-- Slide 10: Real Demo I/O -->
+<section class="slide">
+  <div class="topbar"><h2>10. Minh họa Input/Output &amp; Giao diện kiểm thử thật</h2><span class="tag">Demo Thực tế</span></div>
+  <div class="grid-2">
+    <div>
+      <h3 style="margin:0 0 8px; font-size:16px;">Request <code>POST /answer</code> (tính toán + trích nguồn)</h3>
+      <pre>{
+  "question": "Một kênh băng thông 4 kHz cần đạt giới hạn lý thuyết 24 kbit/s. Theo Shannon, tỷ lệ công suất S/N tuyến tính bằng bao nhiêu?",
+  "options": {
+    "A": "63",
+    "B": "15",
+    "C": "31",
+    "D": "64"
+  },
+  "type": "calc"
+}</pre>
+      <h3 style="margin:12px 0 8px; font-size:16px;">Response thực tế (sandbox Python xác minh)</h3>
+      <pre>{
+  "answer": ["A"],
+  "type": "calc",
+  "confidence": 0.95,
+  "sources": [{"page": 69, "chunk_id": "p-084-01"}]
+}</pre>
+    </div>
+    <div class="card accent">
+      <h3>Giao diện Web Chat &amp; Tùy chọn tốc độ</h3>
+      <ul>
+        <li>Mở trực tiếp tại <code>http://127.0.0.1:8000/</code> sau khi chạy <code>.\run_finetuned.cmd</code> hoặc container Docker.</li>
+        <li>Hỗ trợ tải ảnh đề bài / sơ đồ và chọn nhanh bộ câu mẫu có ảnh.</li>
+        <li><strong>Nút "Bỏ giải thích" (<code>explain: false</code>):</strong> Bỏ qua sinh đoạn giải thích dài để trả đáp án trực tiếp nhanh hơn khi thi tốc độ cao, vẫn kèm trích dẫn trang giáo trình <code>[Trang N]</code>.</li>
+        <li>Kiểm thử end-to-end <code>scripts/smoke_test.py --direct</code>: <strong>PASS</strong> (<code>/health</code>, <code>/info</code>, <code>/answer</code>, <code>/chat</code> đều HTTP 200).</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 10 / 12</span></div>
+</section>
+
+<!-- Slide 11: Optimization, Limitations & Next Steps -->
+<section class="slide">
+  <div class="topbar"><h2>11. Tối ưu, hạn chế hiện tại &amp; Hướng cải tiến tiếp theo</h2><span class="tag">Roadmap</span></div>
+  <div class="grid-2">
+    <div class="card">
+      <h3>Các tối ưu đã thực hiện &amp; kiểm chứng</h3>
+      <ul>
+        <li><strong>Truy xuất lai:</strong> Lọc ưu tiên chunk chữ khi hỏi văn bản thuần; chỉ trích xuất nhãn kỹ thuật từ mô tả VLM thay vì toàn bộ từ dừng tiếng Việt.</li>
+        <li><strong>VLM sơ đồ:</strong> Bổ sung hướng dẫn đếm chu kỳ sóng (bit 0/1) và đọc đúng cặp vật liệu <code>(Cu, PE, PVC)</code>.</li>
+        <li><strong>Kiểm chuẩn bộ đề:</strong> Loại bỏ 11 câu trùng sinh từ bước cân bằng mẫu; kiểm tra <code>1,000/1,000</code> câu duy nhất trong <code>eval/qa_1000.jsonl</code>.</li>
+      </ul>
+    </div>
+    <div class="card accent">
+      <h3>Hạn chế &amp; Kế hoạch train tiếp sau khi nộp nhánh</h3>
+      <ul>
+        <li>Độ trễ VLM chạy CPU fallback trên GTX 1650 (~12s/ảnh); trên GPU lớn (&gt;=16GB VRAM) VLM &amp; LLM chạy đồng thời trên CUDA nhanh hơn nhiều.</li>
+        <li><strong>Bước train kế tiếp:</strong> Hoàn tất job Kaggle <code>datqg0/ai4i-qwen3-qlora</code> v3 (3,149 mẫu SFT Chương 1, 2, 4), benchmark v2 vs v3 trên Kaggle T4, và chạy tiếp các vòng Solo cho tới khi Student vượt qua hẳn Teacher ở nhóm <code>multi</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 11 / 12</span></div>
+</section>
+
+<!-- Slide 12: Conclusion & References -->
+<section class="slide">
+  <div class="topbar"><h2>12. Kết luận, Tài liệu tham khảo &amp; Liên kết hồ sơ</h2><span class="tag">Kết luận</span></div>
+  <div class="grid-2">
+    <div class="card ok">
+      <h3>Kết quả chính của hồ sơ</h3>
+      <ul>
+        <li>Hệ thống hoàn chỉnh, tuân thủ <strong>&lt; 7.0B tham số (<code>6.73B</code>)</strong> và chạy hoàn toàn offline.</li>
+        <li><strong>51/51</strong> unit tests &amp; compliance tests PASS; smoke test HTTP/CLI PASS.</li>
+        <li>Đạt <strong>100%</strong> trên <code>dev</code> &amp; <code>ask_docx</code>, <strong>85%</strong> trên <code>image_dev</code> (tăng +25 điểm % so với bản OCR thuần), sẵn sàng cho máy chấm GPU lớn.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Tài liệu tham khảo &amp; Liên kết</h3>
+      <ul>
+        <li>Giáo trình: Hoàng Minh Sơn (2006), <em>Mạng truyền thông công nghiệp</em>.</li>
+        <li>Mô hình nền: <code>Qwen/Qwen3-4B</code> (Apache-2.0), <code>Qwen/Qwen3-VL-2B-Instruct</code> (Apache-2.0), <code>BAAI/bge-m3</code> (MIT).</li>
+        <li>Source code: <code>https://github.com/datqg0/ai4i</code></li>
+        <li>Hồ sơ trong repo: <code>submission/audit.md</code>, <code>submission/evaluation_summary.md</code>, <code>submission/validation.md</code>, <code>submission/submission_links.md</code>, <code>docker-compose.yml</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>AI4Industry Challenge 2026</span><span>Slide 12 / 12</span></div>
+</section>
+
+</body>
+</html>

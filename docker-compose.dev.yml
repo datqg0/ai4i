@@ -1,0 +1,18 @@
+# Local development / build Compose (do NOT submit this file; use docker-compose.yml)
+services:
+  ai4i-rag:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ai4i26-rag:dev
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

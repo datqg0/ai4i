@@ -154,12 +154,12 @@ class OfflineVLM:
             return ""
 
         prompt = (
-            "Quan sát trực tiếp hình/sơ đồ và mô tả khách quan, ngắn gọn bằng tiếng Việt (3–5 câu). "
-            "Chỉ nêu các chi tiết thực tế nhìn thấy (không suy đoán hay tự chọn đáp án): "
-            "1) Mọi nhãn chữ, ký hiệu vật liệu, số cổng, số tầng trên từng khối; "
-            "2) Hình dạng kết nối giữa các nút (nối vào một đường trục chung, nối tỏa ra từ một nút trung tâm, "
-            "nối khép kín thành vòng, hay chia nhánh nhiều tầng) và hướng mũi tên; "
-            "3) Nếu là dạng sóng, so sánh độ dày/số chu kỳ dao động ở mỗi đoạn bit 0 và bit 1."
+            "Quan sát trực tiếp ảnh/sơ đồ và mô tả thật súc tích bằng tiếng Việt trong tối đa 3 câu ngắn, "
+            "chỉ nêu chi tiết nhìn thấy (không tự chọn phương án A/B/C/D): "
+            "liệt kê chính xác từng nhãn chữ, vật liệu đi kèm (như Cu, PVC, PE — đúng cặp tên và ký hiệu), số cổng hoặc số tầng; "
+            "nêu hình học nối dây (nối thẳng vào một đường trục chung, nối tỏa ra trực tiếp từ 1 nút trung tâm, "
+            "nối khép kín thành vòng tròn, hay chia nhiều tầng nhánh nối tiếp) và hướng mũi tên; "
+            "nếu là đồ thị sóng các ô bit 0 và bit 1 thì đếm rõ số chu kỳ trong một ô bit 0 và một ô bit 1 rồi kết luận ô nào tần số cao hơn, ô nào tần số thấp hơn."
         )
         if question:
             prompt += f"\nNgữ cảnh câu hỏi: {question}"
@@ -194,12 +194,19 @@ class OfflineVLM:
         if self.mode == "transformers" and self._model is not None and self._processor is not None:
             try:
                 messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}]
-                text_prompt = self._processor.apply_chat_template(messages, add_generation_prompt=True)
-                inputs = self._processor(text=text_prompt, images=[image], return_tensors="pt")
+                text_prompt = self._processor.apply_chat_template(
+                    messages, tokenize=False, add_generation_prompt=True
+                )
+                inputs = self._processor(text=[text_prompt], images=[image], return_tensors="pt")
                 if hasattr(self._model, "device"):
                     inputs = {k: v.to(self._model.device) for k, v in inputs.items()}
                 with self._lock:
-                    out_ids = self._model.generate(**inputs, max_new_tokens=260, do_sample=False)
+                    out_ids = self._model.generate(
+                        **inputs,
+                        max_new_tokens=180,
+                        do_sample=False,
+                        repetition_penalty=1.15,
+                    )
                 in_len = inputs["input_ids"].shape[1]
                 return self._processor.batch_decode(out_ids[:, in_len:], skip_special_tokens=True)[0].strip()
             except Exception as exc:

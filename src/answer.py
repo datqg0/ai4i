@@ -50,7 +50,8 @@ def multi_prompt(question: str, statement: str, context: str) -> str:
         f"Tài liệu:\n{context}\n\n"
         f"Câu hỏi: {question}\n"
         f"Nhận định: {statement}\n"
-        "Dựa vào tài liệu, nhận định trên có đúng với câu hỏi không? "
+        "Dựa vào tài liệu, nhận định trên có đúng hoàn toàn và được câu hỏi yêu cầu chọn không? "
+        "Nếu tài liệu không xác nhận hoặc là phương án nhiễu, trả lời N. "
         "Chỉ trả lời Y (đúng) hoặc N (sai).\nTrả lời:"
     )
 

@@ -1,0 +1,247 @@
+{
+  "dev": {
+    "total": 20,
+    "accuracy": 1.0,
+    "hit_at_k": 0.95,
+    "latency_p50_ms": 2397.5,
+    "latency_p95_ms": 4091.0,
+    "by_type": {
+      "calc": {
+        "count": 2,
+        "accuracy": 1.0,
+        "p95_ms": 3214.0
+      },
+      "multi": {
+        "count": 4,
+        "accuracy": 1.0,
+        "p95_ms": 4411.0
+      },
+      "single": {
+        "count": 9,
+        "accuracy": 1.0,
+        "p95_ms": 3028.0
+      },
+      "tf": {
+        "count": 5,
+        "accuracy": 1.0,
+        "p95_ms": 3056.0
+      }
+    },
+    "by_chapter": {
+      "Chương 3: Các thành phần hệ thống mạng": {
+        "count": 20,
+        "accuracy": 1.0
+      }
+    }
+  },
+  "ask_docx": {
+    "total": 10,
+    "accuracy": 1.0,
+    "hit_at_k": 0.9,
+    "latency_p50_ms": 2308.5,
+    "latency_p95_ms": 6018.0,
+    "by_type": {
+      "calc": {
+        "count": 1,
+        "accuracy": 1.0,
+        "p95_ms": 6018.0
+      },
+      "multi": {
+        "count": 2,
+        "accuracy": 1.0,
+        "p95_ms": 4416.0
+      },
+      "single": {
+        "count": 5,
+        "accuracy": 1.0,
+        "p95_ms": 2701.0
+      },
+      "tf": {
+        "count": 2,
+        "accuracy": 1.0,
+        "p95_ms": 2305.0
+      }
+    },
+    "by_chapter": {
+      "Chương 1: Mở đầu": {
+        "count": 4,
+        "accuracy": 1.0
+      },
+      "Chương 2: Cơ sở kỹ thuật": {
+        "count": 5,
+        "accuracy": 1.0
+      },
+      "Chương 3: Các thành phần hệ thống mạng": {
+        "count": 1,
+        "accuracy": 1.0
+      }
+    }
+  },
+  "solo_arena": {
+    "total": 30,
+    "accuracy": 0.7,
+    "hit_at_k": 0.8333,
+    "latency_p50_ms": 2694.0,
+    "latency_p95_ms": 4333.0,
+    "by_type": {
+      "calc": {
+        "count": 7,
+        "accuracy": 1.0,
+        "p95_ms": 4333.0
+      },
+      "multi": {
+        "count": 10,
+        "accuracy": 0.2,
+        "p95_ms": 4434.0
+      },
+      "single": {
+        "count": 7,
+        "accuracy": 0.8571,
+        "p95_ms": 2696.0
+      },
+      "tf": {
+        "count": 6,
+        "accuracy": 1.0,
+        "p95_ms": 2692.0
+      }
+    },
+    "by_chapter": {
+      "Chương 3: Các thành phần hệ thống mạng": {
+        "count": 15,
+        "accuracy": 0.6667
+      },
+      "Chương 5: Một số vấn đề trong tích hợp hệ thống": {
+        "count": 15,
+        "accuracy": 0.7333
+      }
+    }
+  },
+  "image_dev": {
+    "total": 20,
+    "accuracy": 0.85,
+    "hit_at_k": 0.35,
+    "latency_p50_ms": 11935.5,
+    "latency_p95_ms": 48723.0,
+    "by_type": {
+      "calc": {
+        "count": 1,
+        "accuracy": 1.0,
+        "p95_ms": 5122.0
+      },
+      "multi": {
+        "count": 3,
+        "accuracy": 0.3333,
+        "p95_ms": 27869.0
+      },
+      "single": {
+        "count": 14,
+        "accuracy": 0.9286,
+        "p95_ms": 49769.0
+      },
+      "tf": {
+        "count": 2,
+        "accuracy": 1.0,
+        "p95_ms": 2482.0
+      }
+    },
+    "by_chapter": {
+      "Chương 2: Cơ sở kỹ thuật": {
+        "count": 14,
+        "accuracy": 0.8571
+      },
+      "Chương 3: Các thành phần hệ thống mạng": {
+        "count": 6,
+        "accuracy": 0.8333
+      }
+    },
+    "mean_ocr_cer": 0.013,
+    "by_image_case": {
+      "diagram": {
+        "count": 10,
+        "accuracy": 0.8
+      },
+      "options": {
+        "count": 4,
+        "accuracy": 0.75
+      },
+      "question_clean": {
+        "count": 3,
+        "accuracy": 1.0
+      },
+      "question_noisy": {
+        "count": 3,
+        "accuracy": 1.0
+      }
+    }
+  },
+  "qa_1000_dev": {
+    "total": 105,
+    "accuracy": 0.819,
+    "hit_at_k": 0.9619,
+    "latency_p50_ms": 2270.0,
+    "latency_p95_ms": 4072.0,
+    "by_type": {
+      "calc": {
+        "count": 8,
+        "accuracy": 0.875,
+        "p95_ms": 3094.0
+      },
+      "multi": {
+        "count": 18,
+        "accuracy": 0.1667,
+        "p95_ms": 4772.0
+      },
+      "single": {
+        "count": 49,
+        "accuracy": 0.9592,
+        "p95_ms": 2773.0
+      },
+      "tf": {
+        "count": 30,
+        "accuracy": 0.9667,
+        "p95_ms": 2758.0
+      }
+    },
+    "by_chapter": {
+      "Chương 3: Các thành phần hệ thống mạng": {
+        "count": 105,
+        "accuracy": 0.819
+      }
+    }
+  },
+  "qa_1000_holdout": {
+    "total": 92,
+    "accuracy": 0.7935,
+    "hit_at_k": 0.7174,
+    "latency_p50_ms": 2013.0,
+    "latency_p95_ms": 4107.0,
+    "by_type": {
+      "calc": {
+        "count": 2,
+        "accuracy": 1.0,
+        "p95_ms": 4306.0
+      },
+      "multi": {
+        "count": 16,
+        "accuracy": 0.25,
+        "p95_ms": 4437.0
+      },
+      "single": {
+        "count": 61,
+        "accuracy": 0.9016,
+        "p95_ms": 2739.0
+      },
+      "tf": {
+        "count": 13,
+        "accuracy": 0.9231,
+        "p95_ms": 2290.0
+      }
+    },
+    "by_chapter": {
+      "Chương 5: Một số vấn đề trong tích hợp hệ thống": {
+        "count": 92,
+        "accuracy": 0.7935
+      }
+    }
+  }
+}

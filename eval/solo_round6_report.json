@@ -1,0 +1,248 @@
+{
+  "verdict": "TEACHER_LEADS",
+  "total": 80,
+  "teacher_acc": 0.8625,
+  "student_acc": 0.85,
+  "delta": -0.0125,
+  "student_beat_teacher": 4,
+  "teacher_beat_student": 5,
+  "per_dataset": {
+    "image_dev": {
+      "total": 20,
+      "teacher_correct": 18,
+      "student_correct": 17,
+      "both_right": 15,
+      "teacher_beat_student": 3,
+      "student_beat_teacher": 2,
+      "teacher_acc": 0.9,
+      "student_acc": 0.85,
+      "delta": -0.05
+    },
+    "dev": {
+      "total": 20,
+      "teacher_correct": 20,
+      "student_correct": 20,
+      "both_right": 20,
+      "teacher_acc": 1.0,
+      "student_acc": 1.0,
+      "delta": 0.0
+    },
+    "ask_docx": {
+      "total": 10,
+      "teacher_correct": 10,
+      "student_correct": 10,
+      "both_right": 10,
+      "teacher_acc": 1.0,
+      "student_acc": 1.0,
+      "delta": 0.0
+    },
+    "solo_arena": {
+      "total": 30,
+      "teacher_correct": 21,
+      "student_correct": 21,
+      "both_right": 19,
+      "both_wrong": 7,
+      "teacher_beat_student": 2,
+      "student_beat_teacher": 2,
+      "teacher_acc": 0.7,
+      "student_acc": 0.7,
+      "delta": 0.0
+    }
+  },
+  "failures_by_cause": {
+    "retrieval_miss": 2,
+    "reasoning_miss": 3
+  },
+  "failures_by_type": {
+    "multi:reasoning_miss": 3,
+    "multi:retrieval_miss": 1,
+    "single:retrieval_miss": 1
+  },
+  "student_losses": [
+    {
+      "dataset": "image_dev",
+      "id": "img-004",
+      "type": "single",
+      "image_case": "diagram",
+      "cause": "retrieval_miss",
+      "student_answer": [
+        "C"
+      ],
+      "teacher_answer": [
+        "D"
+      ],
+      "expected": [
+        "D"
+      ],
+      "sources": [
+        {
+          "page": 33,
+          "chunk_id": "fig-048-1"
+        },
+        {
+          "page": 31,
+          "chunk_id": "p-046-02"
+        },
+        {
+          "page": 29,
+          "chunk_id": "p-044-03"
+        }
+      ]
+    },
+    {
+      "dataset": "image_dev",
+      "id": "img-007",
+      "type": "multi",
+      "image_case": "diagram",
+      "cause": "reasoning_miss",
+      "student_answer": [
+        "B",
+        "C",
+        "D"
+      ],
+      "teacher_answer": [
+        "B",
+        "D"
+      ],
+      "expected": [
+        "B",
+        "D"
+      ],
+      "sources": [
+        {
+          "page": 106,
+          "chunk_id": "fig-121-2"
+        },
+        {
+          "page": 106,
+          "chunk_id": "fig-121-1"
+        },
+        {
+          "page": 106,
+          "chunk_id": "p-121-02"
+        },
+        {
+          "page": 108,
+          "chunk_id": "p-123-02"
+        }
+      ]
+    },
+    {
+      "dataset": "image_dev",
+      "id": "img-019",
+      "type": "multi",
+      "image_case": "options",
+      "cause": "retrieval_miss",
+      "student_answer": [
+        "A",
+        "C",
+        "D"
+      ],
+      "teacher_answer": [
+        "A",
+        "D"
+      ],
+      "expected": [
+        "A",
+        "D"
+      ],
+      "sources": [
+        {
+          "page": 49,
+          "chunk_id": "fig-064-1"
+        },
+        {
+          "page": 48,
+          "chunk_id": "p-063-02"
+        },
+        {
+          "page": 50,
+          "chunk_id": "p-065-03"
+        },
+        {
+          "page": 48,
+          "chunk_id": "p-063-03"
+        }
+      ]
+    },
+    {
+      "dataset": "solo_arena",
+      "id": "qa1k-0574",
+      "type": "multi",
+      "image_case": null,
+      "cause": "reasoning_miss",
+      "student_answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "teacher_answer": [
+        "B",
+        "C"
+      ],
+      "expected": [
+        "B",
+        "C"
+      ],
+      "sources": [
+        {
+          "page": 103,
+          "chunk_id": "ref-p118"
+        },
+        {
+          "page": 104,
+          "chunk_id": "p-119-02"
+        },
+        {
+          "page": 195,
+          "chunk_id": "p-210-02"
+        },
+        {
+          "page": 213,
+          "chunk_id": "p-228-02"
+        }
+      ]
+    },
+    {
+      "dataset": "solo_arena",
+      "id": "qa1k-0576",
+      "type": "multi",
+      "image_case": null,
+      "cause": "reasoning_miss",
+      "student_answer": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "teacher_answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "expected": [
+        "A",
+        "B",
+        "C"
+      ],
+      "sources": [
+        {
+          "page": 108,
+          "chunk_id": "p-123-02"
+        },
+        {
+          "page": 109,
+          "chunk_id": "p-124-02"
+        },
+        {
+          "page": 109,
+          "chunk_id": "p-124-01"
+        },
+        {
+          "page": 106,
+          "chunk_id": "p-121-02"
+        }
+      ]
+    }
+  ]
+}
