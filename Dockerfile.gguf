@@ -1,0 +1,55 @@
+# Compact CUDA 12.4 GGUF offline image using local models/llm/*.gguf + LoRA v2 + Qwen3-VL-2B
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip curl \
+    tesseract-ocr tesseract-ocr-vie \
+    libgl1 libglib2.0-0 libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip3 install --no-cache-dir \
+    fastapi==0.115.6 \
+    "uvicorn[standard]==0.34.0" \
+    pydantic==2.10.4 \
+    numpy==1.26.4 \
+    rank-bm25==0.2.2 \
+    opencv-python-headless==4.10.0.84 \
+    pytesseract==0.3.13 \
+    pillow==11.0.0 \
+    rapidfuzz==3.11.0 \
+    Unidecode==1.3.8 \
+    "https://github.com/JamePeng/llama-cpp-python/releases/download/v0.4.10-cu124-linux-20261205/llama_cpp_python-0.4.10%2Bcu124-cp310-cp310-linux_x86_64.whl"
+
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HF_DATASETS_OFFLINE=1 \
+    PYTHONUNBUFFERED=1 \
+    TOKENIZERS_PARALLELISM=false \
+    AI4I_HOST=0.0.0.0 \
+    AI4I_PORT=8000 \
+    AI4I_MODELS_DIR=/app/models \
+    AI4I_INDEX_DIR=/app/index \
+    AI4I_BACKEND=llamacpp \
+    AI4I_EMBED_BACKEND=none \
+    AI4I_MAX_MODEL_LEN=4096 \
+    AI4I_LORA_PATH=/app/models/adapters/ai4i_qwen3_lora.gguf \
+    AI4I_RERANK_ENABLED=0 \
+    AI4I_MULTI_THRESHOLD=0.62 \
+    AI4I_VLM_ENABLED=1 \
+    AI4I_VLM_BACKEND=llamacpp \
+    AI4I_VLM_NAME=Qwen/Qwen3-VL-2B-Instruct \
+    AI4I_VLM_PARAMS_B=2.13
+
+WORKDIR /app
+COPY models/ /app/models/
+COPY index/  /app/index/
+COPY src/    /app/src/
+COPY MODELS.md LICENSES.md README.md /app/
+
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=3 \
+  CMD curl -fs http://localhost:8000/health || exit 1
+
+CMD ["python3", "-m", "src.server"]
