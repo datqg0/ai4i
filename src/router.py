@@ -26,6 +26,12 @@ TF_RE = re.compile(
     re.IGNORECASE | re.UNICODE,
 )
 
+_PROTOCOL_NUM_RE = re.compile(
+    r"\b(?:CAN\s*2\.0\w*|RS-?\d+|IEEE\s*[\d.]+|IEC\s*[\d.-]+|IPv[46]|100?BASE-?\w+|"
+    r"AS-i\s*(?:phiên\s+bản\s*)?[\d.]+)\b",
+    re.IGNORECASE | re.UNICODE,
+)
+
 
 def _is_tf_options(options: Optional[Dict[str, str]]) -> bool:
     if not options:
@@ -52,11 +58,9 @@ def route(
         return "tf"
     if TF_RE.search(q) and _is_tf_options(options):
         return "tf"
-    # Calc questions either mention explicit calculation intent with numbers, or combine calc keywords + options with numeric units
-    has_digit = bool(re.search(r"\d", q))
-    if not has_digit and options:
-        opt_text = " ".join(str(v) for v in options.values())
-        has_digit = bool(re.search(r"\d+\s*(m|km|ms|µs|us|s|kbps|mbps|bps|bit/s|baud|%|hz|khz|mhz)", opt_text, re.I))
+    # Calc questions combine calc intent with numeric operands in the question (ignoring protocol version digits like CAN 2.0 or RS-485)
+    q_operands = _PROTOCOL_NUM_RE.sub(" ", q)
+    has_digit = bool(re.search(r"\d", q_operands))
     if CALC_RE.search(q) and has_digit:
         return "calc"
     return "single"

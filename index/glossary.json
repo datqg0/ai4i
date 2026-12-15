@@ -109,6 +109,51 @@
       "Modbus-RTU",
       "Modbus-TCP",
       "Modbus-ASCII"
+    ],
+    "lớp phiên": [
+      "lớp kiểm soát nối",
+      "OSI",
+      "Hình 2.18"
+    ],
+    "lớp trình bày": [
+      "lớp biểu diễn dữ liệu",
+      "OSI",
+      "Hình 2.18"
+    ],
+    "lớp giao vận": [
+      "lớp vận chuyển",
+      "TCP",
+      "UDP"
+    ],
+    "trạm chủ": [
+      "master"
+    ],
+    "trạm tớ": [
+      "slave"
+    ],
+    "bán song công": [
+      "half-duplex"
+    ],
+    "chuyển thẻ bài": [
+      "token passing"
+    ],
+    "as-i": [
+      "AS-Interface",
+      "cáp hai dây",
+      "31 slave"
+    ],
+    "devicenet": [
+      "CAN",
+      "lớp liên kết dữ liệu"
+    ],
+    "manchester": [
+      "mã hóa bit",
+      "tự đồng bộ"
+    ],
+    "hamming": [
+      "khoảng cách Hamming",
+      "sửa lỗi",
+      "phát hiện lỗi"
     ]
   }
 }

@@ -60,7 +60,8 @@ def multi_joint_prompt(question: str, options: Dict[str, str], context: str) -> 
         f"Tài liệu:\n{context}\n\n"
         f"Câu hỏi (chọn tất cả đáp án đúng): {question}\n"
         f"{format_options(options)}\n\n"
-        "Dựa vào tài liệu, hãy kiểm tra ngắn gọn từng phương án rồi kết luận bằng dòng cuối:\n"
+        "Kiểm tra ngắn gọn từng phương án A, B, C, D... dựa trên tài liệu và kiến thức chuẩn mạng công nghiệp, "
+        "xem từng ý đúng hay sai (tránh bỏ sót ý đúng hoặc chọn nhầm ý sai), rồi ghi dòng cuối:\n"
         "Đáp án: <các chữ cái đúng, cách nhau bởi dấu phẩy>"
     )
 
@@ -80,10 +81,9 @@ def calc_prompt(question: str, options: Optional[Dict[str, str]], context: str) 
         f"Tài liệu:\n{context}\n\n"
         f"Bài toán: {question}\n{format_options(options)}\n\n"
         "Hãy viết đoạn code Python ngắn (chỉ dùng thư viện chuẩn math): "
-        "trước tiên khai báo rõ các dữ kiện và đơn vị chuẩn trong đề (Hz, bit/s, s, m...) thành biến "
-        "(phân biệt tốc độ truyền bit R [bit/s] với vận tốc lan truyền tín hiệu v_sig = c/sqrt(eps), c = 3e8 m/s), "
-        "rồi áp dụng đúng công thức trong tài liệu tính đáp số vào biến `result` "
-        "(quy đổi `result` về cùng đơn vị với các phương án nếu có). Chỉ xuất code trong khối ```python ... ```."
+        "khai báo các dữ kiện đề bài đúng đơn vị chuẩn (Hz, bit/s, s, m; phân biệt tốc độ bit R với vận tốc sóng v_sig = c/sqrt(eps)), "
+        "rồi tính đáp số vào biến `result` (quy đổi `result` về cùng đơn vị với các phương án nếu có; với mã nhị phân gán chuỗi bit vào `result`). "
+        "Chỉ xuất code trong khối ```python ... ```."
     )
 
 
@@ -199,12 +199,12 @@ def answer_single(
 
         think_prompt = llm.format_chat(
             f"Tài liệu:\n{think_ctx_str}\n\nCâu hỏi: {question}\n{format_options(options)}\n"
-            "Phân tích ngắn gọn bằng dữ kiện và suy luận logic từ tài liệu "
+            "Suy nghĩ thật súc tích (tối đa 3-4 câu trong <think>) bằng dữ kiện và suy luận logic từ tài liệu "
             "(ngay cả khi tài liệu không nêu nguyên văn, hãy suy ra từ nguyên lý liên quan), "
-            "rồi kết luận ở dòng cuối cùng:\nĐáp án: <chữ cái>",
+            "rồi kết luận ngay ở dòng cuối cùng:\nĐáp án: <chữ cái>",
             enable_thinking=True,
         )
-        gen = llm.generate_text(think_prompt, max_tokens=420, temperature=0.0)
+        gen = llm.generate_text(think_prompt, max_tokens=560, temperature=0.0)
         picked = _extract_letter(gen, keys)
         if picked:
             return [picked], round(float(max(probs.get(picked, best_p), 0.72)), 4)
@@ -231,7 +231,7 @@ def answer_multi(
             multi_joint_prompt(question, options, ctx_str),
             enable_thinking=False,
         )
-        gen = llm.generate_text(joint_prompt, max_tokens=220, temperature=0.0)
+        gen = llm.generate_text(joint_prompt, max_tokens=240, temperature=0.0)
         picked = _extract_letters(gen, keys)
         if picked:
             return picked, 0.86
@@ -272,18 +272,19 @@ def answer_tf(
     conf = p_y if is_true else float(dist.get("N", 1.0 - p_y))
 
     if (
-        abs(p_y - 0.5) < 0.28
+        abs(p_y - 0.5) < 0.42
         and llm.mode != "mock"
         and (deadline is None or (deadline - time.time()) > 10.0)
     ):
         think_prompt = llm.format_chat(
             f"Tài liệu:\n{ctx_str}\n\nNhận định: {question}\n"
-            "Đánh giá nhận định trên là đúng hay sai dựa trên dữ kiện hoặc suy luận logic chặt chẽ từ tài liệu "
-            "(ngay cả khi tài liệu không nêu nguyên văn). Ghi dòng cuối cùng:\n"
-            "Kết luận: Y (nếu đúng) hoặc N (nếu sai)",
+            "Suy nghĩ thật súc tích (tối đa 3-4 câu trong <think>) để đánh giá nhận định trên là đúng hay sai "
+            "dựa trên tài liệu và kiến thức chuẩn môn Mạng truyền thông công nghiệp "
+            "(cẩn thận câu phủ định hoặc câu bẫy gán nhầm đặc tính giao thức khác). "
+            "Ghi ngay dòng cuối cùng:\nKết luận: Y (nếu đúng) hoặc N (nếu sai)",
             enable_thinking=True,
         )
-        gen = llm.generate_text(think_prompt, max_tokens=360, temperature=0.0)
+        gen = llm.generate_text(think_prompt, max_tokens=512, temperature=0.0)
         parsed = _extract_tf(gen)
         if parsed is not None:
             is_true = parsed
@@ -318,12 +319,16 @@ def answer_calc(
         if code:
             sb_timeout = min(settings.calc_timeout_s, max(1.0, deadline - time.time() - 2.0))
             sb_res = run_python_sandbox(code, timeout_s=sb_timeout)
-            if sb_res.ok and sb_res.value is not None:
+            if sb_res.ok and (sb_res.value is not None or sb_res.raw_str is not None):
                 if options:
-                    matched_k, conf = match_numeric_to_option(sb_res.value, options)
+                    matched_k, conf = match_numeric_to_option(
+                        sb_res.value if sb_res.value is not None else 0.0,
+                        options,
+                        raw_str=sb_res.raw_str,
+                    )
                     if matched_k is not None:
                         return [matched_k], conf
-                else:
+                elif sb_res.value is not None:
                     return [str(round(sb_res.value, 6))], 0.85
 
         # Thinking fallback within remaining budget

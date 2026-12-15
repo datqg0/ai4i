@@ -45,3 +45,9 @@ def test_match_numeric_with_unit_conversion():
     opts3 = {"A": "10 \u03bcs", "B": "1 \u03bcs", "C": "2 \u03bcs"}
     k3, c3 = match_numeric_to_option(2e-6, opts3)
     assert k3 == "C" and c3 > 0.9
+
+    # Binary code string result preserves leading zeros
+    sb_bin = run_python_sandbox("result = '001'", timeout_s=5.0)
+    assert sb_bin.ok and sb_bin.raw_str == "001"
+    kb, _ = match_numeric_to_option(0.0, {"A": "001", "B": "010", "C": "100"}, raw_str=sb_bin.raw_str)
+    assert kb == "A"

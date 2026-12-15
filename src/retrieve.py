@@ -309,7 +309,8 @@ class HybridRetriever:
                     additions.append(str(v))
         if not additions:
             return query
-        return f"{query} {' '.join(additions[:6])}"
+        deduped = list(dict.fromkeys(additions))
+        return f"{query} {' '.join(deduped[:10])}"
 
     def _bm25_search(self, query: str, top_k: int, use_doc2query: bool = True) -> List[Tuple[int, float]]:
         if not self.chunks:

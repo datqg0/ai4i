@@ -24,6 +24,9 @@ def test_route_calc():
     assert route(q, {"A": "100 µs", "B": "10 µs"}) == "calc"
     q2 = "Xác định độ dài cáp tối đa khi tốc độ baud là 500 kbps?"
     assert route(q2, {"A": "100 m", "B": "200 m"}) == "calc"
+    # Protocol version names (CAN 2.0) should not trigger calc when no numeric operand exists
+    q3 = "Trường dữ liệu của một khung CAN (CAN 2.0) chứa tối đa bao nhiêu byte?"
+    assert route(q3, {"A": "4 byte", "B": "64 byte", "C": "8 byte"}) == "single"
 
 
 def test_route_single_default():

@@ -101,6 +101,7 @@ class SandboxResult:
     value: Optional[float]
     stdout: str
     error: Optional[str] = None
+    raw_str: Optional[str] = None
 
 
 def validate_code_ast(code: str) -> Tuple[bool, Optional[str]]:
@@ -206,14 +207,18 @@ def run_python_sandbox(code: str, timeout_s: float = 5.0) -> SandboxResult:
     stdout_text = str(payload.get("stdout", ""))
     val = payload.get("result")
     num_val: Optional[float] = None
+    raw_str: Optional[str] = None
     if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)):
         num_val = float(val)
+    elif isinstance(val, str) and re.fullmatch(r"[01]{2,64}", val.strip()):
+        raw_str = val.strip()
+        num_val = float(int(raw_str, 2))
     else:
         # Try extracting final number printed to stdout
         nums = extract_numbers_with_units(stdout_text)
         if nums:
             num_val = nums[-1][0]
-    return SandboxResult(ok=num_val is not None, value=num_val, stdout=stdout_text)
+    return SandboxResult(ok=num_val is not None or raw_str is not None, value=num_val, stdout=stdout_text, raw_str=raw_str)
 
 
 def extract_numbers_with_units(text: str) -> list[Tuple[float, Optional[str], Optional[float]]]:
@@ -241,10 +246,17 @@ def match_numeric_to_option(
     computed_val: float,
     options: Dict[str, str],
     computed_unit: Optional[str] = None,
+    raw_str: Optional[str] = None,
 ) -> Tuple[Optional[str], float]:
-    """Match a computed number against multiple-choice options, accounting for unit conversions."""
+    """Match a computed number (or binary code string) against multiple-choice options."""
     if not options:
         return None, 0.0
+
+    if raw_str:
+        target = raw_str.strip()
+        for key, text in options.items():
+            if target in str(text).split():
+                return key, 0.99
 
     computed_dim: Optional[str] = None
     computed_base: Optional[float] = None
