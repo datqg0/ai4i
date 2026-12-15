@@ -50,9 +50,18 @@ def multi_prompt(question: str, statement: str, context: str) -> str:
         f"Tài liệu:\n{context}\n\n"
         f"Câu hỏi: {question}\n"
         f"Nhận định: {statement}\n"
-        "Dựa vào tài liệu, nhận định trên có đúng hoàn toàn và được câu hỏi yêu cầu chọn không? "
-        "Nếu tài liệu không xác nhận hoặc là phương án nhiễu, trả lời N. "
+        "Dựa vào tài liệu, nhận định trên có đúng với câu hỏi không? "
         "Chỉ trả lời Y (đúng) hoặc N (sai).\nTrả lời:"
+    )
+
+
+def multi_joint_prompt(question: str, options: Dict[str, str], context: str) -> str:
+    return (
+        f"Tài liệu:\n{context}\n\n"
+        f"Câu hỏi (chọn tất cả đáp án đúng): {question}\n"
+        f"{format_options(options)}\n\n"
+        "Dựa vào tài liệu, hãy kiểm tra ngắn gọn từng phương án rồi kết luận bằng dòng cuối:\n"
+        "Đáp án: <các chữ cái đúng, cách nhau bởi dấu phẩy>"
     )
 
 
@@ -70,8 +79,10 @@ def calc_prompt(question: str, options: Optional[Dict[str, str]], context: str) 
     return (
         f"Tài liệu:\n{context}\n\n"
         f"Bài toán: {question}\n{format_options(options)}\n\n"
-        "Hãy viết đoạn code Python ngắn (chỉ dùng thư viện chuẩn math) tính đáp số và gán vào biến `result` "
-        "(quy đổi cùng đơn vị với các phương án nếu có). Chỉ xuất code trong khối ```python ... ```."
+        "Hãy viết đoạn code Python ngắn (chỉ dùng thư viện chuẩn math): "
+        "trước tiên khai báo rõ các dữ kiện và đơn vị chuẩn trong đề (Hz, bit/s, s, m...) thành biến, "
+        "rồi áp dụng đúng công thức trong tài liệu tính đáp số vào biến `result` "
+        "(quy đổi `result` về cùng đơn vị với các phương án nếu có). Chỉ xuất code trong khối ```python ... ```."
     )
 
 
@@ -101,6 +112,25 @@ def _extract_letter(text: str, valid_keys: Sequence[str]) -> Optional[str]:
                 if k.upper() == cand:
                     return k
     return None
+
+
+def _extract_letters(text: str, valid_keys: Sequence[str]) -> List[str]:
+    """Extract sorted unique valid option letters from a multi-select answer line."""
+    keys_pat = "|".join(re.escape(k) for k in valid_keys)
+    matches = re.findall(
+        r"(?:Đáp án|Kết quả|Chọn)\s*[:\-]?\s*([^\n]+)",
+        text,
+        re.I,
+    )
+    tail = matches[-1] if matches else ""
+    if not tail:
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        if lines and re.fullmatch(rf"[\s,*•\-]*(?:{keys_pat})(?:[\s,;và&\-]+(?:{keys_pat}))*[\s.]*", lines[-1], re.I):
+            tail = lines[-1]
+    if not tail:
+        return []
+    found = {m.upper() for m in re.findall(rf"\b({keys_pat})\b", tail, re.I)}
+    return [k for k in valid_keys if k.upper() in found]
 
 
 def answer_single(
@@ -157,12 +187,24 @@ def answer_multi(
     question: str,
     options: Dict[str, str],
     contexts: Sequence[Dict[str, Any]],
+    deadline: Optional[float] = None,
 ) -> Tuple[List[str], float]:
-    """Batch independent Y/N logprob verification for each option in multi-select questions."""
+    """Verify multi-select options jointly in real mode, with Y/N logprob scoring fallback."""
     if not options:
         return [], 0.0
     ctx_str = format_contexts(contexts, max_chars=context_char_budget(settings))
     keys = list(options.keys())
+
+    if llm.mode != "mock" and (deadline is None or (deadline - time.time()) > 8.0):
+        joint_prompt = llm.format_chat(
+            multi_joint_prompt(question, options, ctx_str),
+            enable_thinking=False,
+        )
+        gen = llm.generate_text(joint_prompt, max_tokens=220, temperature=0.0)
+        picked = _extract_letters(gen, keys)
+        if picked:
+            return picked, 0.86
+
     prompts = [llm.format_chat(multi_prompt(question, options[k], ctx_str), enable_thinking=False) for k in keys]
 
     dists = llm.score_choices_batch(prompts, ["Y", "N"])

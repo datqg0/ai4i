@@ -1,0 +1,132 @@
+{
+  "verdict": "STUDENT_WINS",
+  "total": 80,
+  "teacher_acc": 0.8625,
+  "student_acc": 0.875,
+  "delta": 0.0125,
+  "student_beat_teacher": 3,
+  "teacher_beat_student": 2,
+  "per_dataset": {
+    "image_dev": {
+      "total": 20,
+      "teacher_correct": 18,
+      "student_correct": 18,
+      "both_right": 17,
+      "teacher_beat_student": 1,
+      "both_wrong": 1,
+      "student_beat_teacher": 1,
+      "teacher_acc": 0.9,
+      "student_acc": 0.9,
+      "delta": 0.0
+    },
+    "dev": {
+      "total": 20,
+      "teacher_correct": 20,
+      "student_correct": 20,
+      "both_right": 20,
+      "teacher_acc": 1.0,
+      "student_acc": 1.0,
+      "delta": 0.0
+    },
+    "ask_docx": {
+      "total": 10,
+      "teacher_correct": 10,
+      "student_correct": 10,
+      "both_right": 10,
+      "teacher_acc": 1.0,
+      "student_acc": 1.0,
+      "delta": 0.0
+    },
+    "solo_arena": {
+      "total": 30,
+      "teacher_correct": 21,
+      "student_correct": 22,
+      "both_right": 20,
+      "both_wrong": 7,
+      "teacher_beat_student": 1,
+      "student_beat_teacher": 2,
+      "teacher_acc": 0.7,
+      "student_acc": 0.7333,
+      "delta": 0.0333
+    }
+  },
+  "failures_by_cause": {
+    "retrieval_miss": 1,
+    "reasoning_miss": 1
+  },
+  "failures_by_type": {
+    "multi:reasoning_miss": 1,
+    "single:retrieval_miss": 1
+  },
+  "student_losses": [
+    {
+      "dataset": "image_dev",
+      "id": "img-004",
+      "type": "single",
+      "image_case": "diagram",
+      "cause": "retrieval_miss",
+      "student_answer": [
+        "C"
+      ],
+      "teacher_answer": [
+        "D"
+      ],
+      "expected": [
+        "D"
+      ],
+      "sources": [
+        {
+          "page": 33,
+          "chunk_id": "fig-048-1"
+        },
+        {
+          "page": 31,
+          "chunk_id": "p-046-02"
+        },
+        {
+          "page": 29,
+          "chunk_id": "p-044-03"
+        }
+      ]
+    },
+    {
+      "dataset": "solo_arena",
+      "id": "qa1k-0576",
+      "type": "multi",
+      "image_case": null,
+      "cause": "reasoning_miss",
+      "student_answer": [
+        "B",
+        "D"
+      ],
+      "teacher_answer": [
+        "A",
+        "B",
+        "C"
+      ],
+      "expected": [
+        "A",
+        "B",
+        "C"
+      ],
+      "sources": [
+        {
+          "page": 108,
+          "chunk_id": "p-123-02"
+        },
+        {
+          "page": 109,
+          "chunk_id": "p-124-02"
+        },
+        {
+          "page": 109,
+          "chunk_id": "p-124-01"
+        },
+        {
+          "page": 106,
+          "chunk_id": "p-121-02"
+        }
+      ]
+    }
+  ]
+}

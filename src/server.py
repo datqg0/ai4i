@@ -250,7 +250,7 @@ class RAGPipeline:
                     deadline=deadline,
                 )
             elif qtype == "multi":
-                ans, conf = answer_multi(self.llm, self.settings, question, options, contexts)
+                ans, conf = answer_multi(self.llm, self.settings, question, options, contexts, deadline=deadline)
             elif qtype == "tf":
                 ans, conf = answer_tf(self.llm, question, options, contexts)
             else:

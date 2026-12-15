@@ -2,6 +2,7 @@ import time
 from src.answer import (
     _extract_code_block,
     _extract_letter,
+    _extract_letters,
     answer_calc,
     answer_multi,
     answer_single,
@@ -68,6 +69,47 @@ def test_answer_multi_threshold_and_fallback(monkeypatch):
     )
     assert ans == ["B"]
     assert conf == 0.45
+
+
+def test_answer_multi_joint_verification_and_fallback(monkeypatch):
+    settings = Settings(backend="mock", multi_threshold=0.6)
+    llm = LLMEngine(settings)
+    llm.mode = "llamacpp"
+
+    monkeypatch.setattr(
+        llm,
+        "generate_text",
+        lambda prompt, max_tokens=220, temperature=0.0: (
+            "A đúng theo đoạn 1.\nB sai vì đoạn 1 không nêu.\nC đúng.\nĐáp án: C, A"
+        ),
+    )
+    ans, conf = answer_multi(
+        llm,
+        settings,
+        "Chọn các ý đúng:",
+        {"A": "Ý A", "B": "Ý B", "C": "Ý C", "D": "Ý D"},
+        [{"page_start": 5, "text": "Nội dung"}],
+        deadline=time.time() + 60.0,
+    )
+    assert ans == ["A", "C"]
+    assert conf == 0.86
+
+    # Unparseable joint reply falls back to Y/N scoring
+    monkeypatch.setattr(llm, "generate_text", lambda prompt, max_tokens=220, temperature=0.0: "Không rõ")
+    monkeypatch.setattr(
+        llm,
+        "score_choices_batch",
+        lambda prompts, choices: [{"Y": 0.9, "N": 0.1}, {"Y": 0.2, "N": 0.8}, {"Y": 0.7, "N": 0.3}, {"Y": 0.1, "N": 0.9}],
+    )
+    ans_fb, _ = answer_multi(
+        llm,
+        settings,
+        "Chọn các ý đúng:",
+        {"A": "Ý A", "B": "Ý B", "C": "Ý C", "D": "Ý D"},
+        [{"page_start": 5, "text": "Nội dung"}],
+        deadline=time.time() + 60.0,
+    )
+    assert ans_fb == ["A", "C"]
 
 
 def test_answer_tf_option_mapping(monkeypatch):
