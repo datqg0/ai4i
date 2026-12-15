@@ -10,11 +10,13 @@ def test_route_multi():
     q = "Chọn tất cả các phát biểu đúng về PROFIBUS-DP:"
     assert route(q, {"A": "a", "B": "b"}) == "multi"
     assert route("Những đáp án nào sau đây đúng về CAN?", {"A": "a", "B": "b"}) == "multi"
+    assert route("Những phương pháp truy nhập bus nào sau đây có tính xác định?", {"A": "a", "B": "b"}) == "multi"
 
 
 def test_route_tf():
     assert route("Nhận định sau đúng hay sai: CAN dùng CSMA/CA.", None) == "tf"
     assert route("Đánh giá đúng/sai: Ethernet là mạng vòng.", {"A": "Đúng", "B": "Sai"}) == "tf"
+    assert route("Chuẩn RS-485 hai dây cho phép truyền bán song công.", {"A": "Đúng", "B": "Sai"}) == "tf"
 
 
 def test_route_calc():

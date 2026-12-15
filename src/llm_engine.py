@@ -297,7 +297,13 @@ class LLMEngine:
                 tokens = self._llama.tokenize(
                     prompt.encode("utf-8"), add_bos=not prompt.startswith("<|im_start|>"), special=True,
                 )
-                out = self._llama.create_completion(tokens, max_tokens=max_tokens, temperature=temperature)
+                n_ctx = int(self._llama.n_ctx())
+                if len(tokens) > n_ctx - 32:
+                    tokens = tokens[-(n_ctx - 32) :]
+                avail = max(32, min(max_tokens, n_ctx - len(tokens) - 4))
+                out = self._llama.create_completion(
+                    tokens, max_tokens=avail, temperature=temperature, repeat_penalty=1.12
+                )
             return out["choices"][0]["text"].strip()
 
         return ""

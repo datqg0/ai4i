@@ -16,6 +16,7 @@ CALC_RE = re.compile(
 
 MULTI_RE = re.compile(
     r"(chọn\s+(tất cả|các|nhiều)|những\s+(phát biểu|đáp án|nhận định|khẳng định)|"
+    r"những\s+[^?.]{1,45}\bnào\b(?:\s+sau\s+đây|\s+thuộc\b)|"
     r"các\s+(phát biểu|đáp án|nhận định)\s+(nào\s+)?đúng|nhiều đáp án)",
     re.IGNORECASE | re.UNICODE,
 )
@@ -47,6 +48,8 @@ def route(
     q = (question or "").strip()
     if MULTI_RE.search(q):
         return "multi"
+    if options and _is_tf_options(options):
+        return "tf"
     if TF_RE.search(q) and _is_tf_options(options):
         return "tf"
     # Calc questions either mention explicit calculation intent with numbers, or combine calc keywords + options with numeric units

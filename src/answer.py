@@ -80,7 +80,8 @@ def calc_prompt(question: str, options: Optional[Dict[str, str]], context: str) 
         f"Tài liệu:\n{context}\n\n"
         f"Bài toán: {question}\n{format_options(options)}\n\n"
         "Hãy viết đoạn code Python ngắn (chỉ dùng thư viện chuẩn math): "
-        "trước tiên khai báo rõ các dữ kiện và đơn vị chuẩn trong đề (Hz, bit/s, s, m...) thành biến, "
+        "trước tiên khai báo rõ các dữ kiện và đơn vị chuẩn trong đề (Hz, bit/s, s, m...) thành biến "
+        "(phân biệt tốc độ truyền bit R [bit/s] với vận tốc lan truyền tín hiệu v_sig = c/sqrt(eps), c = 3e8 m/s), "
         "rồi áp dụng đúng công thức trong tài liệu tính đáp số vào biến `result` "
         "(quy đổi `result` về cùng đơn vị với các phương án nếu có). Chỉ xuất code trong khối ```python ... ```."
     )

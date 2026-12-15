@@ -40,3 +40,8 @@ def test_match_numeric_with_unit_conversion():
     opts2 = {"A": "500 kbps", "B": "12 Mbit/s", "C": "100 bps", "D": "1.5 Mbps"}
     k2, _ = match_numeric_to_option(12_000_000, opts2, computed_unit="bit/s")
     assert k2 == "B"
+
+    # Greek mu (U+03BC) should convert just like micro sign (U+00B5)
+    opts3 = {"A": "10 \u03bcs", "B": "1 \u03bcs", "C": "2 \u03bcs"}
+    k3, c3 = match_numeric_to_option(2e-6, opts3)
+    assert k3 == "C" and c3 > 0.9

@@ -219,7 +219,9 @@ def run_python_sandbox(code: str, timeout_s: float = 5.0) -> SandboxResult:
 def extract_numbers_with_units(text: str) -> list[Tuple[float, Optional[str], Optional[float]]]:
     """Extract (raw_value, unit_str, base_si_value) tuples from text."""
     results: list[Tuple[float, Optional[str], Optional[float]]] = []
-    for m in _NUM_UNIT_RE.finditer(text or ""):
+    # Normalize Greek mu (U+03BC) and micro sign (U+00B5) so μs and µs match identically
+    norm_text = (text or "").replace("\u03bc", "\u00b5")
+    for m in _NUM_UNIT_RE.finditer(norm_text):
         num_str = m.group(1).replace(",", ".").replace(" ", "")
         try:
             raw_val = float(num_str)
