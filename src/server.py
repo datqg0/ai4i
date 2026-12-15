@@ -92,7 +92,10 @@ class ChatResponse(BaseModel):
 
 
 def _strip_thinking(text: str) -> str:
-    return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+    cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    if "<think>" in cleaned:
+        cleaned = re.sub(r"<think>.*$", "", cleaned, flags=re.S)
+    return cleaned.strip()
 
 
 def _source_items(contexts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -252,7 +255,7 @@ class RAGPipeline:
             elif qtype == "multi":
                 ans, conf = answer_multi(self.llm, self.settings, question, options, contexts, deadline=deadline)
             elif qtype == "tf":
-                ans, conf = answer_tf(self.llm, question, options, contexts)
+                ans, conf = answer_tf(self.llm, question, options, contexts, deadline=deadline)
             else:
                 ans, conf = answer_calc(
                     self.llm, self.settings, question, options, contexts, deadline=deadline
@@ -298,14 +301,15 @@ class RAGPipeline:
             return None
         context = format_contexts(contexts, max_chars=2400)
         prompt = self.llm.format_chat(
-            "Giải thích đáp án đã chọn bằng một hoặc hai câu tiếng Việt, dựa trên giáo trình bên dưới. "
-            "Nêu căn cứ cụ thể giúp suy ra đáp án. Với bài tính, nêu công thức và phép thay số chính. "
+            "Giải thích đáp án đã chọn bằng một đến ba câu tiếng Việt súc tích, dựa trên giáo trình bên dưới. "
+            "Nêu căn cứ cụ thể hoặc chuỗi suy luận logic từ các dữ kiện trong giáo trình giúp suy ra đáp án. "
+            "Với bài tính, nêu công thức và phép thay số chính. "
             "Nếu giáo trình chưa đủ căn cứ, nói rõ. Chỉ viết lời giải thích.\n\n"
             f"Giáo trình\n{context}\n\nCâu hỏi\n{question}\n\nĐáp án đã chọn\n{chosen}",
             enable_thinking=False,
         )
         try:
-            text = _strip_thinking(self.llm.generate_text(prompt, max_tokens=112))
+            text = _strip_thinking(self.llm.generate_text(prompt, max_tokens=160))
         except Exception:
             logger.warning("Could not generate an answer explanation", exc_info=True)
             return None
@@ -345,10 +349,10 @@ class RAGPipeline:
         contexts = self.retriever.retrieve(
             query,
             diagram_labels=labels,
-            k=max(self.settings.context_top_k, 4),
+            k=max(self.settings.context_top_k, 5 if req.explain else 4),
             expand_adjacent=True,
         )
-        max_ctx_chars = 2600 if self.settings.max_model_len <= 2048 else 4400
+        max_ctx_chars = (2300 if req.explain else 2600) if self.settings.max_model_len <= 2048 else 4600
         context = format_contexts(contexts, max_chars=max_ctx_chars)
         earlier = "\n".join(
             f"{'Người dùng' if turn.role == 'user' else 'Trợ lý'}: {turn.text[:220]}"
@@ -361,26 +365,36 @@ class RAGPipeline:
             if (qa.images and req.explain) else ""
         )
         concise_rule = (
-            "Trả lời ngắn gọn bằng tiếng Việt "
+            "Trả lời rõ ràng, có chiều sâu bằng tiếng Việt "
             if req.explain
             else "Trả lời cực ngắn gọn bằng tiếng Việt (1–2 câu, đi thẳng vào đáp án/kết luận chính, không giải thích dài) "
+        )
+        reasoning_rule = (
+            "Dựa vào các đoạn giáo trình bên dưới và ghi dẫn trang dạng [Trang N]. "
+            "Nếu câu hỏi đòi hỏi tổng hợp, giải thích tại sao/như thế nào, so sánh hoặc suy luận logic "
+            "từ những ý không viết nguyên văn trong sách, hãy phân tích từng dữ kiện/nguyên lý liên quan "
+            "rồi suy ra kết luận chặt chẽ (suy nghĩ súc tích trong phần nháp). "
+            "Tuyệt đối không bịa đặt tên chuẩn hay số liệu ngoài tài liệu; chỉ nói chưa đủ căn cứ "
+            "nếu các đoạn tài liệu thực sự không có dữ kiện liên quan. "
+            if req.explain
+            else "CHỈ dựa vào các đoạn giáo trình bên dưới và ghi dẫn trang dạng [Trang N]. "
+            "Không tự bịa đặt tên chuẩn hay số liệu ngoài tài liệu; nếu thiếu thông tin, hãy nói rõ. "
         )
         missing_diagram_note = (
             "Lưu ý: Nếu câu hỏi phụ thuộc chi tiết hình vẽ không có trong [Nội dung ảnh] hoặc Giáo trình, "
             "hãy nói rõ phần nào chưa đủ căn cứ để kết luận thay vì suy đoán.\n\n"
             if (qa.images and low_conf and not self.vlm.enabled) else ""
         )
+        use_thinking = req.explain and self.llm.mode != "mock" and (deadline - time.time()) > 8.0
         prompt = self.llm.format_chat(
             f"Bạn là trợ lý học môn mạng truyền thông công nghiệp. {concise_rule}"
-            "CHỈ dựa vào các đoạn giáo trình bên dưới và ghi dẫn trang dạng [Trang N]. "
-            "Tuyệt đối không suy đoán hay tự thêm tên chuẩn, thông số không có trong đoạn giáo trình; "
-            "nếu tài liệu chưa nêu đủ thông tin cho ý nào, hãy nói rõ là tài liệu truy xuất chưa nêu. "
+            f"{reasoning_rule}"
             "Phần trao đổi trước chỉ dùng để hiểu câu hỏi tiếp theo.\n\n"
             f"{image_instructions}{missing_diagram_note}"
             f"Giáo trình\n{context}\n\nTrao đổi trước\n{earlier}\n\nCâu hỏi\n{question}",
-            enable_thinking=False,
+            enable_thinking=use_thinking,
         )
-        max_reply_tokens = 320 if req.explain else 160
+        max_reply_tokens = 560 if req.explain else 160
         try:
             text = _strip_thinking(self.llm.generate_text(prompt, max_tokens=max_reply_tokens)) if context else ""
         except ValueError as exc:

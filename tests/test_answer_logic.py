@@ -142,4 +142,25 @@ def test_answer_calc_sandbox_and_extractors(monkeypatch):
     assert conf > 0.8
 
     assert _extract_code_block("```python\nx = 1 + 2\n```") == "x = 1 + 2"
-    assert _extract_letter("Phân tích xong.\nĐáp án: **C**", ["A", "B", "C", "D"]) == "C"
+    assert _extract_letter("<think>Đáp án: A</think>\nPhân tích xong.\nĐáp án: **C**", ["A", "B", "C", "D"]) == "C"
+
+
+def test_answer_tf_uncertain_uses_thinking(monkeypatch):
+    llm = LLMEngine(Settings(backend="mock"))
+    llm.mode = "llamacpp"
+    monkeypatch.setattr(llm, "score_choices_batch", lambda prompts, choices: [{"Y": 0.56, "N": 0.44}])
+    monkeypatch.setattr(
+        llm,
+        "generate_text",
+        lambda prompt, max_tokens=360, temperature=0.0: "<think>Suy luận logic từ nguyên lý.</think>\nKết luận: N",
+    )
+
+    ans, conf = answer_tf(
+        llm,
+        "Nhận định suy luận gián tiếp",
+        {"A": "Đúng", "B": "Sai"},
+        [{"page_start": 10, "text": "Dữ kiện nền"}],
+        deadline=time.time() + 60.0,
+    )
+    assert ans == ["B"]
+    assert conf >= 0.72

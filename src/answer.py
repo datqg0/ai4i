@@ -98,19 +98,44 @@ def _extract_code_block(text: str) -> str:
     return "\n".join(lines).strip()
 
 
+def _strip_think(text: str) -> str:
+    cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    if "<think>" in cleaned:
+        cleaned = re.sub(r"<think>.*$", "", cleaned, flags=re.S)
+    return cleaned.strip()
+
+
 def _extract_letter(text: str, valid_keys: Sequence[str]) -> Optional[str]:
+    clean = _strip_think(text)
     keys_pat = "|".join(re.escape(k) for k in valid_keys)
     patterns = [
-        rf"(?:Đáp án|Kết quả|Chọn)\s*[:\-]?\s*\**({keys_pat})\b",
+        rf"(?:Đáp án|Kết quả|Chọn|Kết luận)\s*[:\-]?\s*\**({keys_pat})\b",
         rf"\b({keys_pat})\b\s*$",
     ]
     for pat in patterns:
-        m = re.search(pat, text.strip(), re.I | re.M)
-        if m:
-            cand = m.group(1).upper()
+        matches = re.findall(pat, clean, re.I | re.M)
+        if matches:
+            cand = str(matches[-1]).upper()
             for k in valid_keys:
                 if k.upper() == cand:
                     return k
+    return None
+
+
+def _extract_tf(text: str) -> Optional[bool]:
+    clean = _strip_think(text)
+    matches = re.findall(
+        r"(?:Kết luận|Đáp án|Trả lời|Kết quả)\s*[:\-]?\s*\**(Y|N|Đúng|Sai|True|False)\b",
+        clean,
+        re.I | re.M,
+    )
+    if not matches:
+        return None
+    val = str(matches[-1]).strip().lower()
+    if val in {"y", "đúng", "true"}:
+        return True
+    if val in {"n", "sai", "false"}:
+        return False
     return None
 
 
@@ -152,31 +177,36 @@ def answer_single(
     best_k, best_p = ranked[0]
     second_p = ranked[1][1] if len(ranked) > 1 else 0.0
 
-    # Low-confidence tie-breaker when time budget allows
+    # Low-confidence tie-breaker / inferential reasoning when time budget allows
     if (
         (best_p - second_p) < settings.single_low_conf_margin
         and deadline is not None
-        and (deadline - time.time()) > 15.0
+        and (deadline - time.time()) > 10.0
         and llm.mode != "mock"
     ):
+        think_ctx_str = ctx_str
         if expand_ctx_fn is not None:
             wider_ctx = expand_ctx_fn()
-            ctx_str2 = format_contexts(wider_ctx, max_chars=7000)
+            ctx_str2 = format_contexts(wider_ctx, max_chars=max(ctx_budget, 4400))
+            think_ctx_str = ctx_str2
             user2 = single_prompt(question, options, ctx_str2)
             probs2 = llm.score_choices_batch([llm.format_chat(user2, enable_thinking=False)], keys)[0]
             ranked2 = sorted(probs2.items(), key=lambda kv: kv[1], reverse=True)
-            if ranked2[0][1] > best_p:
+            second2_p = ranked2[1][1] if len(ranked2) > 1 else 0.0
+            if ranked2[0][1] > best_p and (ranked2[0][1] - second2_p) >= settings.single_low_conf_margin:
                 return [ranked2[0][0]], round(float(ranked2[0][1]), 4)
 
         think_prompt = llm.format_chat(
-            f"Tài liệu:\n{ctx_str}\n\nCâu hỏi: {question}\n{format_options(options)}\n"
-            "Phân tích ngắn gọn rồi kết luận bằng dòng: Đáp án: <chữ cái>",
+            f"Tài liệu:\n{think_ctx_str}\n\nCâu hỏi: {question}\n{format_options(options)}\n"
+            "Phân tích ngắn gọn bằng dữ kiện và suy luận logic từ tài liệu "
+            "(ngay cả khi tài liệu không nêu nguyên văn, hãy suy ra từ nguyên lý liên quan), "
+            "rồi kết luận ở dòng cuối cùng:\nĐáp án: <chữ cái>",
             enable_thinking=True,
         )
-        gen = llm.generate_text(think_prompt, max_tokens=256, temperature=0.0)
+        gen = llm.generate_text(think_prompt, max_tokens=420, temperature=0.0)
         picked = _extract_letter(gen, keys)
         if picked:
-            return [picked], round(float(probs.get(picked, best_p)), 4)
+            return [picked], round(float(max(probs.get(picked, best_p), 0.72)), 4)
 
     return [best_k], round(float(best_p), 4)
 
@@ -230,14 +260,33 @@ def answer_tf(
     question: str,
     options: Optional[Dict[str, str]],
     contexts: Sequence[Dict[str, Any]],
+    deadline: Optional[float] = None,
 ) -> Tuple[List[str], float]:
-    """Single-pass Y/N logprob evaluation for True/False statements."""
+    """Single-pass Y/N logprob evaluation for True/False statements, with thinking on low margin."""
     ctx_str = format_contexts(contexts)
     prompt = llm.format_chat(tf_prompt(question, ctx_str), enable_thinking=False)
     dist = llm.score_choices_batch([prompt], ["Y", "N"])[0]
     p_y = float(dist.get("Y", 0.5))
     is_true = p_y >= 0.5
     conf = p_y if is_true else float(dist.get("N", 1.0 - p_y))
+
+    if (
+        abs(p_y - 0.5) < 0.28
+        and llm.mode != "mock"
+        and (deadline is None or (deadline - time.time()) > 10.0)
+    ):
+        think_prompt = llm.format_chat(
+            f"Tài liệu:\n{ctx_str}\n\nNhận định: {question}\n"
+            "Đánh giá nhận định trên là đúng hay sai dựa trên dữ kiện hoặc suy luận logic chặt chẽ từ tài liệu "
+            "(ngay cả khi tài liệu không nêu nguyên văn). Ghi dòng cuối cùng:\n"
+            "Kết luận: Y (nếu đúng) hoặc N (nếu sai)",
+            enable_thinking=True,
+        )
+        gen = llm.generate_text(think_prompt, max_tokens=360, temperature=0.0)
+        parsed = _extract_tf(gen)
+        if parsed is not None:
+            is_true = parsed
+            conf = max(conf, 0.72)
 
     if options:
         for k, v in options.items():

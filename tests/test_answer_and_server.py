@@ -263,6 +263,30 @@ def test_web_chat_skip_explanation_avoids_explain_call(monkeypatch):
         assert called == []
 
 
+def test_web_chat_thinking_toggles_with_explain_flag(monkeypatch):
+    pipe = _build_test_pipeline()
+    pipe.llm.mode = "llamacpp"
+    seen_thinking = []
+
+    def fake_format_chat(user_prompt, enable_thinking=None):
+        seen_thinking.append(enable_thinking)
+        return user_prompt
+
+    monkeypatch.setattr(pipe.llm, "format_chat", fake_format_chat)
+    monkeypatch.setattr(pipe.llm, "score_choices_batch", lambda prompts, choices: [{"A": 0.9, "B": 0.1}])
+    monkeypatch.setattr(pipe.llm, "generate_text", lambda prompt, max_tokens=560: "<think>Suy luận.</think>Kết luận từ [Trang 87].")
+
+    with TestClient(create_app(pipe)) as client:
+        seen_thinking.clear()
+        r_deep = client.post("/chat", json={"question": "Tại sao cần cáp xoắn cặp?", "explain": True})
+        assert r_deep.status_code == 200
+        assert r_deep.json()["text"] == "Kết luận từ [Trang 87]."
+
+        r_fast = client.post("/chat", json={"question": "Tại sao cần cáp xoắn cặp?", "explain": False})
+        assert r_fast.status_code == 200
+        assert seen_thinking == [True, False]
+
+
 def test_cli_infer_smoke(tmp_path: Path):
     q_file = tmp_path / "q.jsonl"
     a_file = tmp_path / "a.jsonl"

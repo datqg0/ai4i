@@ -15,7 +15,7 @@ if not defined TESSDATA_PREFIX if exist "%~dp0work\tessdata\vie.traineddata" set
 set "AI4I_MAX_MODEL_LEN=2048"
 set "AI4I_EMBED_BACKEND=none"
 set "AI4I_RERANK_ENABLED=0"
-set "AI4I_SINGLE_LOW_CONF_MARGIN=0"
+set "AI4I_SINGLE_LOW_CONF_MARGIN=0.30"
 if exist "%~dp0models\vlm\*.gguf" (
     set "AI4I_VLM_ENABLED=1"
     set "AI4I_VLM_NAME=Qwen/Qwen3-VL-2B-Instruct"
