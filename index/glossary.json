@@ -154,6 +154,63 @@
       "khoảng cách Hamming",
       "sửa lỗi",
       "phát hiện lỗi"
+    ],
+    "modulation": [
+      "điều chế"
+    ],
+    "demodulation": [
+      "giải điều chế"
+    ],
+    "bandwidth": [
+      "băng thông"
+    ],
+    "twisted pair": [
+      "đôi dây xoắn",
+      "cáp xoắn cặp"
+    ],
+    "coaxial": [
+      "cáp đồng trục"
+    ],
+    "fiber optic": [
+      "cáp quang"
+    ],
+    "repeater": [
+      "bộ lặp"
+    ],
+    "bridge": [
+      "cầu nối"
+    ],
+    "gateway": [
+      "cổng nối"
+    ],
+    "fieldbus": [
+      "bus trường"
+    ],
+    "topology": [
+      "cấu trúc mạng"
+    ],
+    "multiplexing": [
+      "ghép kênh"
+    ],
+    "attenuation": [
+      "suy hao",
+      "suy giảm"
+    ],
+    "interference": [
+      "nhiễu"
+    ],
+    "real-time": [
+      "thời gian thực"
+    ],
+    "scada": [
+      "SCADA",
+      "điều khiển giám sát"
+    ],
+    "opc": [
+      "OPC",
+      "OLE for Process Control",
+      "COM",
+      "DCOM"
     ]
   }
 }

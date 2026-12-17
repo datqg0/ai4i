@@ -164,3 +164,94 @@ def test_answer_tf_uncertain_uses_thinking(monkeypatch):
     )
     assert ans == ["B"]
     assert conf >= 0.72
+
+
+def test_extract_letters_strips_think_and_exclusions():
+    raw = "<think>Cân nhắc B và D nhưng sai.</think>\nA đúng.\nC đúng.\nĐáp án: A, C (không chọn B, D)"
+    assert _extract_letters(raw, ["A", "B", "C", "D"]) == ["A", "C"]
+
+
+def test_answer_multi_anti_over_selection_crosscheck(monkeypatch):
+    settings = Settings(backend="mock", multi_threshold=0.62)
+    llm = LLMEngine(settings)
+    llm.mode = "llamacpp"
+
+    monkeypatch.setattr(llm, "generate_text", lambda prompt, max_tokens=320, temperature=0.0: "Đáp án: A, B, C, D")
+    monkeypatch.setattr(
+        llm,
+        "score_choices_batch",
+        lambda prompts, choices: [{"Y": 0.9, "N": 0.1}, {"Y": 0.85, "N": 0.15}, {"Y": 0.15, "N": 0.85}, {"Y": 0.20, "N": 0.80}],
+    )
+    ans, conf = answer_multi(
+        llm,
+        settings,
+        "Chọn các ý đúng:",
+        {"A": "Ý A", "B": "Ý B", "C": "Ý C", "D": "Ý D"},
+        [{"page_start": 5, "text": "Nội dung"}],
+        deadline=time.time() + 60.0,
+    )
+    assert ans == ["A", "B"]
+    assert conf == 0.86
+
+
+def test_answer_tf_respects_max_chars(monkeypatch):
+    llm = LLMEngine(Settings(backend="mock"))
+    seen_prompts = []
+
+    def fake_score(prompts, choices):
+        seen_prompts.extend(prompts)
+        return [{"Y": 0.9, "N": 0.1}]
+
+    monkeypatch.setattr(llm, "score_choices_batch", fake_score)
+    ctxs = [
+        {"page_start": 1, "text": "A" * 500},
+        {"page_start": 2, "text": "B" * 500},
+    ]
+    answer_tf(llm, "Nhận định", None, ctxs, max_chars=550)
+    assert "[Trang 1]" in seen_prompts[0]
+    assert "[Trang 2]" not in seen_prompts[0]
+
+
+def test_format_contexts_smart_packing_and_truncation():
+    # Small chunk after an oversized chunk should still fit; remaining >= 450 cleanly truncates
+    ctxs = [
+        {"page_start": 1, "text": "A" * 300},
+        {"page_start": 2, "text": "B" * 300},
+        {"page_start": 3, "text": "C" * 100},
+    ]
+    packed = format_contexts(ctxs, max_chars=460)
+    assert "[Trang 1]" in packed
+    assert "[Trang 2]" not in packed
+    assert "[Trang 3]" in packed
+
+    long_ctxs = [
+        {"page_start": 1, "text": "Đoạn mở đầu " * 20},
+        {"page_start": 2, "text": "Thông tin bổ sung quan trọng " * 40},
+    ]
+    truncated = format_contexts(long_ctxs, max_chars=800)
+    assert "[Trang 1]" in truncated
+    assert "[Trang 2]" in truncated
+    assert len(truncated) <= 800
+    assert truncated.endswith("...")
+
+
+def test_answer_calc_self_repair(monkeypatch):
+    settings = Settings(backend="mock")
+    llm = LLMEngine(settings)
+    llm.mode = "llamacpp"
+
+    replies = iter([
+        "```python\nresult = unknown_var / 2\n```",
+        "```python\nresult = 1800 / 200_000_000 * 1_000_000\n```",
+    ])
+    monkeypatch.setattr(llm, "generate_text", lambda prompt, max_tokens=384, temperature=0.0: next(replies))
+    ans, conf = answer_calc(
+        llm,
+        settings,
+        "Tính thời gian lan truyền?",
+        {"A": "0.9 us", "B": "9 us", "C": "90 us"},
+        [{"page_start": 19, "text": "TS = l / 200e6"}],
+        deadline=time.time() + 60.0,
+    )
+    assert ans == ["B"]
+    assert conf > 0.8

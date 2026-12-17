@@ -48,3 +48,12 @@ def test_synthetic_image_generator_clean_and_noisy():
     ocr = OfflineOCR(Settings())
     decoded = ocr.decode_image_payload({"base64": f"data:image/png;base64,{b64_clean}"})
     assert decoded is not None and len(decoded) > 100
+
+
+def test_ocr_preprocess_upscales_and_pads_small_strips():
+    import numpy as np
+
+    small_strip = np.full((36, 180, 3), 255, dtype=np.uint8)
+    proc = OfflineOCR.preprocess(small_strip, max_side=1600)
+    # 36 * 2 + 2 * 12 = 96, 180 * 2 + 2 * 12 = 384
+    assert proc.shape == (96, 384)

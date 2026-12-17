@@ -11,6 +11,7 @@ def test_route_multi():
     assert route(q, {"A": "a", "B": "b"}) == "multi"
     assert route("Những đáp án nào sau đây đúng về CAN?", {"A": "a", "B": "b"}) == "multi"
     assert route("Những phương pháp truy nhập bus nào sau đây có tính xác định?", {"A": "a", "B": "b"}) == "multi"
+    assert route("Chọn những đặc điểm đúng của giao thức MODBUS:", {"A": "a", "B": "b"}) == "multi"
 
 
 def test_route_tf():
@@ -24,9 +25,13 @@ def test_route_calc():
     assert route(q, {"A": "100 µs", "B": "10 µs"}) == "calc"
     q2 = "Xác định độ dài cáp tối đa khi tốc độ baud là 500 kbps?"
     assert route(q2, {"A": "100 m", "B": "200 m"}) == "calc"
-    # Protocol version names (CAN 2.0) should not trigger calc when no numeric operand exists
+    # Protocol version names (CAN 2.0) and OSI layer / Cat numbers should not trigger calc
     q3 = "Trường dữ liệu của một khung CAN (CAN 2.0) chứa tối đa bao nhiêu byte?"
     assert route(q3, {"A": "4 byte", "B": "64 byte", "C": "8 byte"}) == "single"
+    q4 = "Router xác định đường đi ở tầng 3 của mô hình OSI như thế nào?"
+    assert route(q4, {"A": "Định tuyến", "B": "Chuyển mạch"}) == "single"
+    q5 = "Cáp xoắn cặp Cat 5e đạt tốc độ truyền tối đa nào?"
+    assert route(q5, {"A": "100 Mbps", "B": "1 Gbps"}) == "single"
 
 
 def test_route_single_default():

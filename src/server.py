@@ -11,6 +11,7 @@ import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Lock
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import FastAPI, HTTPException
@@ -18,7 +19,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .answer import answer_calc, answer_multi, answer_single, answer_tf, format_contexts
+from .answer import answer_calc, answer_multi, answer_single, answer_tf, context_char_budget, format_contexts
 from .config import Settings
 from .llm_engine import LLMEngine
 from .ocr import OfflineOCR
@@ -125,6 +126,7 @@ class RAGPipeline:
         self.ocr = OfflineOCR(self.settings, glossary_terms=self.retriever.glossary_terms)
         self.vlm = OfflineVLM(self.settings)
         self._cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self._cache_lock = Lock()
 
     def warm_up(self) -> None:
         """Warm up OCR, retriever, and LLM with dummy queries before serving /health=ok."""
@@ -149,6 +151,13 @@ class RAGPipeline:
 
     def _cache_key(self, req: AnswerRequest) -> str:
         payload = req.model_dump()
+        if payload.get("question"):
+            payload["question"] = re.sub(r"\s+", " ", str(payload["question"])).strip()
+        if isinstance(payload.get("options"), dict):
+            payload["options"] = {
+                str(k).strip().upper(): re.sub(r"\s+", " ", str(v)).strip()
+                for k, v in payload["options"].items()
+            }
         raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -220,11 +229,13 @@ class RAGPipeline:
         ckey = self._cache_key(req) if use_cache else ""
         if explain and ckey:
             ckey = f"explain:{ckey}"
-        if use_cache and ckey in self._cache:
-            cached = dict(self._cache[ckey])
-            cached["latency_ms"] = int((time.time() - t0) * 1000)
-            self._cache.move_to_end(ckey)
-            return cached
+        if use_cache and ckey:
+            with self._cache_lock:
+                if ckey in self._cache:
+                    cached = dict(self._cache[ckey])
+                    cached["latency_ms"] = int((time.time() - t0) * 1000)
+                    self._cache.move_to_end(ckey)
+                    return cached
 
         question, options, diagram_labels, img_low_conf = self._process_images(req)
         qtype = route(question, options, req.type)
@@ -248,14 +259,49 @@ class RAGPipeline:
                     options,
                     contexts,
                     expand_ctx_fn=lambda: self.retriever.retrieve(
-                        question, options=options, qtype="single", k=5, diagram_labels=diagram_labels
+                        question,
+                        options=options,
+                        qtype="single",
+                        k=6,
+                        diagram_labels=diagram_labels,
+                        use_rerank=use_rerank,
+                        use_bm25=use_bm25,
+                        use_dense=use_dense,
+                        use_doc2query=use_doc2query,
+                        expand_adjacent=True,
                     ),
                     deadline=deadline,
                 )
             elif qtype == "multi":
-                ans, conf = answer_multi(self.llm, self.settings, question, options, contexts, deadline=deadline)
+                ans, conf = answer_multi(
+                    self.llm,
+                    self.settings,
+                    question,
+                    options,
+                    contexts,
+                    deadline=deadline,
+                    expand_ctx_fn=lambda: self.retriever.retrieve(
+                        question,
+                        options=options,
+                        qtype="multi",
+                        k=7,
+                        diagram_labels=diagram_labels,
+                        use_rerank=use_rerank,
+                        use_bm25=use_bm25,
+                        use_dense=use_dense,
+                        use_doc2query=use_doc2query,
+                        expand_adjacent=True,
+                    ),
+                )
             elif qtype == "tf":
-                ans, conf = answer_tf(self.llm, question, options, contexts, deadline=deadline)
+                ans, conf = answer_tf(
+                    self.llm,
+                    question,
+                    options,
+                    contexts,
+                    deadline=deadline,
+                    max_chars=context_char_budget(self.settings),
+                )
             else:
                 ans, conf = answer_calc(
                     self.llm, self.settings, question, options, contexts, deadline=deadline
@@ -285,9 +331,11 @@ class RAGPipeline:
             resp["explanation"] = explanation
 
         if use_cache and self.settings.cache_size > 0:
-            self._cache[ckey] = resp
-            if len(self._cache) > self.settings.cache_size:
-                self._cache.popitem(last=False)
+            with self._cache_lock:
+                self._cache[ckey] = resp
+                self._cache.move_to_end(ckey)
+                if len(self._cache) > self.settings.cache_size:
+                    self._cache.popitem(last=False)
         return resp
 
     def _explain_answer(
@@ -394,7 +442,7 @@ class RAGPipeline:
             f"Giáo trình\n{context}\n\nTrao đổi trước\n{earlier}\n\nCâu hỏi\n{question}",
             enable_thinking=use_thinking,
         )
-        max_reply_tokens = 560 if req.explain else 160
+        max_reply_tokens = 420 if req.explain else 140
         try:
             text = _strip_thinking(self.llm.generate_text(prompt, max_tokens=max_reply_tokens)) if context else ""
         except ValueError as exc:

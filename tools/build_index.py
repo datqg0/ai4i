@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pickle
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from src.retrieve import _build_bm25
-from src.text_utils import tokenize_vi
+from src.retrieve import FastTFIDFCosine, _build_bm25, chunk_search_text, tokenize_bm25
 from .enrich_index import DEFAULT_GLOSSARY
 
 
@@ -32,20 +32,26 @@ def build_index(
         for c in chunks:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
 
-    # Build dual BM25 (exact + accent-folded)
-    def chunk_text(c: Dict[str, Any]) -> str:
-        parts = [str(c.get("chapter", "")), str(c.get("section", "")), str(c.get("text", ""))]
-        if c.get("labels"):
-            parts.append(" ".join(str(x) for x in c["labels"]))
-        if c.get("doc2query"):
-            parts.append(" ".join(str(x) for x in c["doc2query"]))
-        return "\n".join(p for p in parts if p)
-
-    texts = [chunk_text(c) for c in chunks]
-    bm25_exact = _build_bm25([tokenize_vi(t, fold_accents=False) for t in texts])
-    bm25_folded = _build_bm25([tokenize_vi(t, fold_accents=True) for t in texts])
+    # Build dual BM25 + TF-IDF cosine (exact + accent-folded) matching runtime tokenization
+    texts = [chunk_search_text(c, include_d2q=True) for c in chunks]
+    docs_exact = [tokenize_bm25(t, fold_accents=False) for t in texts]
+    docs_folded = [tokenize_bm25(t, fold_accents=True) for t in texts]
+    bm25_exact = _build_bm25(docs_exact)
+    bm25_folded = _build_bm25(docs_folded)
+    tfidf_exact = FastTFIDFCosine(docs_exact)
+    tfidf_folded = FastTFIDFCosine(docs_folded)
     with (out_dir / "bm25.pkl").open("wb") as f:
-        pickle.dump({"exact": bm25_exact, "folded": bm25_folded}, f)
+        pickle.dump(
+            {
+                "version": 3,
+                "corpus_size": len(chunks),
+                "exact": bm25_exact,
+                "folded": bm25_folded,
+                "tfidf_exact": tfidf_exact,
+                "tfidf_folded": tfidf_folded,
+            },
+            f,
+        )
 
     # Ensure glossary exists
     dst_glossary = out_dir / "glossary.json"
@@ -55,12 +61,23 @@ def build_index(
         dst_glossary.write_text(json.dumps(DEFAULT_GLOSSARY, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # Build FAISS dense index if embed model is present
-    if embed_model_dir and (embed_model_dir / "config.json").exists():
+    if embed_model_dir and str(embed_model_dir) != "." and (embed_model_dir / "config.json").exists():
+        import torch
         from sentence_transformers import SentenceTransformer  # type: ignore
 
-        model = SentenceTransformer(str(embed_model_dir), local_files_only=True)
+        device = os.getenv("AI4I_EMBED_DEVICE", "").strip() or (
+            "cuda" if torch.cuda.is_available() else "cpu"
+        )
+        model = SentenceTransformer(str(embed_model_dir), device=device, local_files_only=True)
+        model.max_seq_length = 512
         embs = np.asarray(
-            model.encode(texts, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=True),
+            model.encode(
+                texts,
+                batch_size=32,
+                normalize_embeddings=True,
+                convert_to_numpy=True,
+                show_progress_bar=True,
+            ),
             dtype=np.float32,
         )
         try:
@@ -86,7 +103,7 @@ def main() -> None:
     n = build_index(
         Path(args.chunks),
         Path(args.out_dir),
-        embed_model_dir=Path(args.embed_model),
+        embed_model_dir=Path(args.embed_model) if args.embed_model.strip() else None,
         glossary_path=Path(args.glossary),
     )
     print(f"Built index with {n} chunks in {args.out_dir}")

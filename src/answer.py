@@ -17,7 +17,7 @@ def context_char_budget(settings: Settings) -> int:
 
 
 def format_contexts(contexts: Sequence[Dict[str, Any]], max_chars: int = 5500) -> str:
-    """Format retrieved chunks with page numbers while staying within token/char budget."""
+    """Format retrieved chunks with page numbers while packing within token/char budget."""
     parts: List[str] = []
     total = 0
     for c in contexts:
@@ -26,10 +26,20 @@ def format_contexts(contexts: Sequence[Dict[str, Any]], max_chars: int = 5500) -
         if not text:
             continue
         block = f"[Trang {page}] {text}"
-        if total + len(block) > max_chars and parts:
+        sep = 2 if parts else 0
+        if total + sep + len(block) <= max_chars:
+            parts.append(block)
+            total += sep + len(block)
+            continue
+        if not parts:
+            parts.append(block[: max(0, max_chars - 3)].rstrip() + "...")
             break
-        parts.append(block)
-        total += len(block)
+        remaining = max_chars - total - sep
+        if remaining >= 450:
+            trimmed = block[: remaining - 3].rsplit(" ", 1)[0].rstrip()
+            if trimmed:
+                parts.append(trimmed + "...")
+            break
     return "\n\n".join(parts)
 
 
@@ -60,8 +70,9 @@ def multi_joint_prompt(question: str, options: Dict[str, str], context: str) -> 
         f"Tài liệu:\n{context}\n\n"
         f"Câu hỏi (chọn tất cả đáp án đúng): {question}\n"
         f"{format_options(options)}\n\n"
-        "Kiểm tra ngắn gọn từng phương án A, B, C, D... dựa trên tài liệu và kiến thức chuẩn mạng công nghiệp, "
-        "xem từng ý đúng hay sai (tránh bỏ sót ý đúng hoặc chọn nhầm ý sai), rồi ghi dòng cuối:\n"
+        "Đối chiếu từng phương án A, B, C, D... trực tiếp với Tài liệu (mỗi ý đúng 1 cụm ngắn: Đúng hay Sai). "
+        "Chỉ chọn các phương án có căn cứ rõ ràng (đặc biệt khi đề hỏi 'theo tài liệu' thì KHÔNG suy đoán hoặc chọn thêm ý không được nêu), "
+        "rồi ghi dòng cuối:\n"
         "Đáp án: <các chữ cái đúng, cách nhau bởi dấu phẩy>"
     )
 
@@ -81,7 +92,8 @@ def calc_prompt(question: str, options: Optional[Dict[str, str]], context: str) 
         f"Tài liệu:\n{context}\n\n"
         f"Bài toán: {question}\n{format_options(options)}\n\n"
         "Hãy viết đoạn code Python ngắn (chỉ dùng thư viện chuẩn math): "
-        "khai báo các dữ kiện đề bài đúng đơn vị chuẩn (Hz, bit/s, s, m; phân biệt tốc độ bit R với vận tốc sóng v_sig = c/sqrt(eps)), "
+        "khai báo các dữ kiện đề bài đúng đơn vị chuẩn (Hz, bit/s, s, m; với dB: S/N = 10**(dB/10); "
+        "phân biệt tốc độ bit R với vận tốc sóng v_sig = c/sqrt(eps)), "
         "rồi tính đáp số vào biến `result` (quy đổi `result` về cùng đơn vị với các phương án nếu có; với mã nhị phân gán chuỗi bit vào `result`). "
         "Chỉ xuất code trong khối ```python ... ```."
     )
@@ -142,19 +154,21 @@ def _extract_tf(text: str) -> Optional[bool]:
 
 def _extract_letters(text: str, valid_keys: Sequence[str]) -> List[str]:
     """Extract sorted unique valid option letters from a multi-select answer line."""
+    clean = _strip_think(text)
     keys_pat = "|".join(re.escape(k) for k in valid_keys)
     matches = re.findall(
         r"(?:Đáp án|Kết quả|Chọn)\s*[:\-]?\s*([^\n]+)",
-        text,
+        clean,
         re.I,
     )
     tail = matches[-1] if matches else ""
     if not tail:
-        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
         if lines and re.fullmatch(rf"[\s,*•\-]*(?:{keys_pat})(?:[\s,;và&\-]+(?:{keys_pat}))*[\s.]*", lines[-1], re.I):
             tail = lines[-1]
     if not tail:
         return []
+    tail = re.split(r"(?:\(|không\s+chọn|loại\b|ngoại\s+trừ|\btrừ\b|\bsai\b)", tail, maxsplit=1, flags=re.I)[0]
     found = {m.upper() for m in re.findall(rf"\b({keys_pat})\b", tail, re.I)}
     return [k for k in valid_keys if k.upper() in found]
 
@@ -204,7 +218,7 @@ def answer_single(
             "rồi kết luận ngay ở dòng cuối cùng:\nĐáp án: <chữ cái>",
             enable_thinking=True,
         )
-        gen = llm.generate_text(think_prompt, max_tokens=560, temperature=0.0)
+        gen = llm.generate_text(think_prompt, max_tokens=360, temperature=0.0)
         picked = _extract_letter(gen, keys)
         if picked:
             return [picked], round(float(max(probs.get(picked, best_p), 0.72)), 4)
@@ -219,11 +233,13 @@ def answer_multi(
     options: Dict[str, str],
     contexts: Sequence[Dict[str, Any]],
     deadline: Optional[float] = None,
+    expand_ctx_fn: Optional[Callable[[], Sequence[Dict[str, Any]]]] = None,
 ) -> Tuple[List[str], float]:
     """Verify multi-select options jointly in real mode, with Y/N logprob scoring fallback."""
     if not options:
         return [], 0.0
-    ctx_str = format_contexts(contexts, max_chars=context_char_budget(settings))
+    ctx_budget = context_char_budget(settings)
+    ctx_str = format_contexts(contexts, max_chars=ctx_budget)
     keys = list(options.keys())
 
     if llm.mode != "mock" and (deadline is None or (deadline - time.time()) > 8.0):
@@ -231,10 +247,20 @@ def answer_multi(
             multi_joint_prompt(question, options, ctx_str),
             enable_thinking=False,
         )
-        gen = llm.generate_text(joint_prompt, max_tokens=240, temperature=0.0)
+        gen = llm.generate_text(joint_prompt, max_tokens=320, temperature=0.0)
         picked = _extract_letters(gen, keys)
         if picked:
+            # Anti-over-selection cross-check when joint pass ticks every option
+            if len(keys) >= 4 and len(picked) == len(keys) and (deadline is None or (deadline - time.time()) > 5.0):
+                prompts = [llm.format_chat(multi_prompt(question, options[k], ctx_str), enable_thinking=False) for k in keys]
+                dists = llm.score_choices_batch(prompts, ["Y", "N"])
+                filtered = [k for k, dist in zip(keys, dists) if float(dist.get("Y", 0.5)) >= 0.35]
+                if filtered:
+                    picked = filtered
             return picked, 0.86
+        if expand_ctx_fn is not None:
+            wider = expand_ctx_fn()
+            ctx_str = format_contexts(wider, max_chars=max(ctx_budget, 4400))
 
     prompts = [llm.format_chat(multi_prompt(question, options[k], ctx_str), enable_thinking=False) for k in keys]
 
@@ -262,9 +288,10 @@ def answer_tf(
     options: Optional[Dict[str, str]],
     contexts: Sequence[Dict[str, Any]],
     deadline: Optional[float] = None,
+    max_chars: int = 5500,
 ) -> Tuple[List[str], float]:
     """Single-pass Y/N logprob evaluation for True/False statements, with thinking on low margin."""
-    ctx_str = format_contexts(contexts)
+    ctx_str = format_contexts(contexts, max_chars=max_chars)
     prompt = llm.format_chat(tf_prompt(question, ctx_str), enable_thinking=False)
     dist = llm.score_choices_batch([prompt], ["Y", "N"])[0]
     p_y = float(dist.get("Y", 0.5))
@@ -272,7 +299,7 @@ def answer_tf(
     conf = p_y if is_true else float(dist.get("N", 1.0 - p_y))
 
     if (
-        abs(p_y - 0.5) < 0.42
+        abs(p_y - 0.5) < 0.35
         and llm.mode != "mock"
         and (deadline is None or (deadline - time.time()) > 10.0)
     ):
@@ -284,7 +311,7 @@ def answer_tf(
             "Ghi ngay dòng cuối cùng:\nKết luận: Y (nếu đúng) hoặc N (nếu sai)",
             enable_thinking=True,
         )
-        gen = llm.generate_text(think_prompt, max_tokens=512, temperature=0.0)
+        gen = llm.generate_text(think_prompt, max_tokens=360, temperature=0.0)
         parsed = _extract_tf(gen)
         if parsed is not None:
             is_true = parsed
@@ -319,6 +346,22 @@ def answer_calc(
         if code:
             sb_timeout = min(settings.calc_timeout_s, max(1.0, deadline - time.time() - 2.0))
             sb_res = run_python_sandbox(code, timeout_s=sb_timeout)
+            if not sb_res.ok and (deadline - time.time()) > 10.0:
+                repair_prompt = llm.format_chat(
+                    f"Đoạn code Python sau bị lỗi ({sb_res.error or 'không gán result'}):\n"
+                    f"```python\n{code}\n```\n"
+                    f"Hãy sửa lại ngắn gọn để giải đúng bài toán: {question}\n"
+                    f"{format_options(options)}\n"
+                    "Gán đáp số cuối vào biến `result` trong khối ```python ... ```.",
+                    enable_thinking=False,
+                )
+                repaired_reply = llm.generate_text(repair_prompt, max_tokens=220, temperature=0.0)
+                repaired_code = _extract_code_block(repaired_reply)
+                if repaired_code:
+                    sb_res = run_python_sandbox(
+                        repaired_code,
+                        timeout_s=min(settings.calc_timeout_s, max(1.0, deadline - time.time() - 2.0)),
+                    )
             if sb_res.ok and (sb_res.value is not None or sb_res.raw_str is not None):
                 if options:
                     matched_k, conf = match_numeric_to_option(
@@ -338,7 +381,7 @@ def answer_calc(
                 "Tính từng bước (chú ý đơn vị), cuối cùng ghi rõ: Đáp án: <chữ cái>",
                 enable_thinking=True,
             )
-            gen = llm.generate_text(think_prompt, max_tokens=512, temperature=0.0)
+            gen = llm.generate_text(think_prompt, max_tokens=360, temperature=0.0)
             picked = _extract_letter(gen, list(options.keys()))
             if picked:
                 return [picked], 0.72

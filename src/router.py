@@ -15,9 +15,9 @@ CALC_RE = re.compile(
 )
 
 MULTI_RE = re.compile(
-    r"(chọn\s+(tất cả|các|nhiều)|những\s+(phát biểu|đáp án|nhận định|khẳng định)|"
+    r"(chọn\s+(tất cả|các|nhiều|những)|tất\s+cả\s+các\s+đáp\s+án|những\s+(phát biểu|đáp án|nhận định|khẳng định)|"
     r"những\s+[^?.]{1,45}\bnào\b(?:\s+sau\s+đây|\s+thuộc\b)|"
-    r"các\s+(phát biểu|đáp án|nhận định)\s+(nào\s+)?đúng|nhiều đáp án)",
+    r"các\s+(phát biểu|đáp án|nhận định|ý)\s+(nào\s+)?(?:sau\s+đây\s+)?đúng|nhiều đáp án)",
     re.IGNORECASE | re.UNICODE,
 )
 
@@ -27,8 +27,8 @@ TF_RE = re.compile(
 )
 
 _PROTOCOL_NUM_RE = re.compile(
-    r"\b(?:CAN\s*2\.0\w*|RS-?\d+|IEEE\s*[\d.]+|IEC\s*[\d.-]+|IPv[46]|100?BASE-?\w+|"
-    r"AS-i\s*(?:phiên\s+bản\s*)?[\d.]+)\b",
+    r"\b(?:CAN\s*2\.0\w*|RS-?\d+|IEEE\s*[\d.]+|IEC\s*[\d.-]+|IPv[46]|1000?BASE-?\w+|10BASE-?\w+|"
+    r"AS-i\s*(?:phiên\s+bản\s*)?[\d.]+|lớp\s+[1-7]|tầng\s+[1-7]|OSI\s*7|Class\s+[12]|Cat\s*\d\w*)\b",
     re.IGNORECASE | re.UNICODE,
 )
 

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import logging
+from collections import OrderedDict
 from threading import Lock
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from PIL import Image
 
@@ -27,6 +29,8 @@ class OfflineVLM:
         self._llama = None
         self._chat_handler = None
         self._lock = Lock()
+        self._cache: OrderedDict[Tuple[str, str], str] = OrderedDict()
+        self._cache_max = 128
 
         if not settings.vlm_enabled:
             return
@@ -149,7 +153,14 @@ class OfflineVLM:
         """Generate a concise Vietnamese diagram description from raw image bytes."""
         if not self.enabled:
             return ""
-        image = self._prepare_image(img_bytes)
+        cache_key = (hashlib.sha256(img_bytes).hexdigest(), question.strip())
+        with self._lock:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                self._cache.move_to_end(cache_key)
+                return cached
+
+        image = self._prepare_image(img_bytes, max_side=self.settings.vlm_max_side)
         if image is None:
             return ""
 
@@ -164,6 +175,7 @@ class OfflineVLM:
         if question:
             prompt += f"\nNgữ cảnh câu hỏi: {question}"
 
+        result = ""
         if self.mode == "llamacpp" and self._llama is not None:
             try:
                 buf = io.BytesIO()
@@ -181,17 +193,17 @@ class OfflineVLM:
                 with self._lock:
                     out = self._llama.create_chat_completion(
                         messages=messages,
-                        max_tokens=180,
+                        max_tokens=self.settings.vlm_max_tokens,
                         temperature=0.0,
                         repeat_penalty=1.15,
                     )
                 content = out["choices"][0]["message"].get("content") or ""
-                return str(content).strip()
+                result = str(content).strip()
             except Exception as exc:
                 logger.warning("GGUF VLM describe_diagram failed: %s", exc)
                 return ""
 
-        if self.mode == "transformers" and self._model is not None and self._processor is not None:
+        elif self.mode == "transformers" and self._model is not None and self._processor is not None:
             try:
                 messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}]
                 text_prompt = self._processor.apply_chat_template(
@@ -203,14 +215,20 @@ class OfflineVLM:
                 with self._lock:
                     out_ids = self._model.generate(
                         **inputs,
-                        max_new_tokens=180,
+                        max_new_tokens=self.settings.vlm_max_tokens,
                         do_sample=False,
                         repetition_penalty=1.15,
                     )
                 in_len = inputs["input_ids"].shape[1]
-                return self._processor.batch_decode(out_ids[:, in_len:], skip_special_tokens=True)[0].strip()
+                result = self._processor.batch_decode(out_ids[:, in_len:], skip_special_tokens=True)[0].strip()
             except Exception as exc:
                 logger.warning("Transformers VLM describe_diagram failed: %s", exc)
                 return ""
 
-        return ""
+        if result:
+            with self._lock:
+                self._cache[cache_key] = result
+                self._cache.move_to_end(cache_key)
+                if len(self._cache) > self._cache_max:
+                    self._cache.popitem(last=False)
+        return result

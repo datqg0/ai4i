@@ -319,3 +319,25 @@ def test_cli_infer_smoke(tmp_path: Path):
     out = json.loads(lines[0])
     assert out["id"] == "t1"
     assert out["answer"] in (["A"], ["B"])
+
+
+def test_answer_cache_normalizes_whitespace():
+    pipe = _build_test_pipeline()
+    with TestClient(create_app(pipe)) as client:
+        r1 = client.post(
+            "/answer",
+            json={
+                "question": "Chuẩn mạng nào dùng cáp xoắn cặp?",
+                "options": {"A": "10BASE-T", "B": "10BASE2"},
+            },
+        )
+        r2 = client.post(
+            "/answer",
+            json={
+                "question": "  Chuẩn mạng nào   dùng cáp xoắn cặp? \n",
+                "options": {"a": " 10BASE-T ", "b": "10BASE2"},
+            },
+        )
+        assert r1.status_code == 200 and r2.status_code == 200
+        assert r1.json()["answer"] == r2.json()["answer"]
+        assert len(pipe._cache) == 1

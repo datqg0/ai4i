@@ -117,13 +117,24 @@ class LLMEngine:
             )
             if not ggufs:
                 return False
-            self._llama = Llama(
-                model_path=str(ggufs[0]),
-                n_ctx=self.settings.max_model_len,
-                n_gpu_layers=-1 if llama_supports_gpu_offload() else 0,
-                lora_path=str(self._lora_path) if self._lora_path is not None else None,
-                verbose=False,
-            )
+            try:
+                self._llama = Llama(
+                    model_path=str(ggufs[0]),
+                    n_ctx=self.settings.max_model_len,
+                    n_gpu_layers=-1 if llama_supports_gpu_offload() else 0,
+                    lora_path=str(self._lora_path) if self._lora_path is not None else None,
+                    n_batch=512,
+                    flash_attn=True,
+                    verbose=False,
+                )
+            except TypeError:
+                self._llama = Llama(
+                    model_path=str(ggufs[0]),
+                    n_ctx=self.settings.max_model_len,
+                    n_gpu_layers=-1 if llama_supports_gpu_offload() else 0,
+                    lora_path=str(self._lora_path) if self._lora_path is not None else None,
+                    verbose=False,
+                )
             if self._lora_path is not None:
                 logger.info("Loaded LoRA adapter %s", self._lora_path.name)
             self.mode = "llamacpp"
@@ -191,14 +202,27 @@ class LLMEngine:
     ) -> List[Dict[str, float]]:
         import torch
 
-        token_ids = [self._tokenizer.encode(c, add_special_tokens=False)[0] for c in choice_tokens]
+        choice_tid_groups: Dict[str, List[int]] = {}
+        for c in choice_tokens:
+            tids: List[int] = []
+            for variant in (c, f" {c}"):
+                enc_ids = self._tokenizer.encode(variant, add_special_tokens=False)
+                if len(enc_ids) == 1:
+                    tids.append(enc_ids[0])
+            if not tids:
+                tids = [self._tokenizer.encode(c, add_special_tokens=False)[0]]
+            choice_tid_groups[c] = list(dict.fromkeys(tids))
+
         results: List[Dict[str, float]] = []
         device = next(self._hf_model.parameters()).device
         with torch.no_grad():
             for p in prompts:
                 enc = self._tokenizer(p, return_tensors="pt").to(device)
                 logits = self._hf_model(**enc).logits[0, -1, :]
-                raw = {c: float(logits[tid].item()) for c, tid in zip(choice_tokens, token_ids)}
+                raw = {
+                    c: _logsumexp([float(logits[tid].item()) for tid in tids])
+                    for c, tids in choice_tid_groups.items()
+                }
                 results.append(_softmax_dict(raw))
         return results
 
@@ -210,12 +234,16 @@ class LLMEngine:
         results: List[Dict[str, float]] = []
         with self._llama_lock:
             llama = self._llama
-            token_ids = {}
+            choice_tid_groups: Dict[str, List[int]] = {}
             for choice in choice_tokens:
                 ids = llama.tokenize(choice.encode("utf-8"), add_bos=False)
                 if len(ids) != 1:
                     raise ValueError(f"Choice {choice!r} does not encode as one token")
-                token_ids[choice] = ids[0]
+                tids = [ids[0]]
+                sp_ids = llama.tokenize(f" {choice}".encode("utf-8"), add_bos=False)
+                if len(sp_ids) == 1 and sp_ids[0] not in tids:
+                    tids.append(sp_ids[0])
+                choice_tid_groups[choice] = tids
             for prompt in prompts:
                 ids = llama.tokenize(
                     prompt.encode("utf-8"), add_bos=not prompt.startswith("<|im_start|>"), special=True,
@@ -229,7 +257,11 @@ class LLMEngine:
                 llama.n_tokens = prefix
                 llama.eval(ids[prefix:])
                 logits = llama_get_logits(llama.ctx)
-                results.append(_softmax_dict({choice: float(logits[tid]) for choice, tid in token_ids.items()}))
+                raw = {
+                    choice: _logsumexp([float(logits[tid]) for tid in tids])
+                    for choice, tids in choice_tid_groups.items()
+                }
+                results.append(_softmax_dict(raw))
         return results
 
     @staticmethod
@@ -298,8 +330,10 @@ class LLMEngine:
                     prompt.encode("utf-8"), add_bos=not prompt.startswith("<|im_start|>"), special=True,
                 )
                 n_ctx = int(self._llama.n_ctx())
-                if len(tokens) > n_ctx - 32:
-                    tokens = tokens[-(n_ctx - 32) :]
+                max_prompt_tokens = max(64, n_ctx - 32)
+                if len(tokens) > max_prompt_tokens:
+                    head = min(32, max_prompt_tokens // 4)
+                    tokens = tokens[:head] + tokens[-(max_prompt_tokens - head) :]
                 avail = max(32, min(max_tokens, n_ctx - len(tokens) - 4))
                 out = self._llama.create_completion(
                     tokens, max_tokens=avail, temperature=temperature, repeat_penalty=1.12
@@ -307,6 +341,13 @@ class LLMEngine:
             return out["choices"][0]["text"].strip()
 
         return ""
+
+
+def _logsumexp(vals: Sequence[float]) -> float:
+    if len(vals) == 1:
+        return vals[0]
+    m = max(vals)
+    return m + math.log(sum(math.exp(v - m) for v in vals))
 
 
 def _softmax_dict(scores: Dict[str, float]) -> Dict[str, float]:

@@ -63,8 +63,8 @@ class Settings:
     bm25_top_k: int = field(default_factory=lambda: _env_int("AI4I_BM25_TOP_K", 20))
     dense_top_k: int = field(default_factory=lambda: _env_int("AI4I_DENSE_TOP_K", 20))
     rerank_top_n: int = field(default_factory=lambda: _env_int("AI4I_RERANK_TOP_N", 20))
-    context_top_k: int = field(default_factory=lambda: _env_int("AI4I_CONTEXT_TOP_K", 3))
-    context_top_k_multi: int = field(default_factory=lambda: _env_int("AI4I_CONTEXT_TOP_K_MULTI", 4))
+    context_top_k: int = field(default_factory=lambda: _env_int("AI4I_CONTEXT_TOP_K", 4))
+    context_top_k_multi: int = field(default_factory=lambda: _env_int("AI4I_CONTEXT_TOP_K_MULTI", 5))
     rrf_k: int = field(default_factory=lambda: _env_int("AI4I_RRF_K", 60))
 
     # Answering parameters
@@ -87,6 +87,8 @@ class Settings:
     vlm_backend: str = field(default_factory=lambda: os.getenv("AI4I_VLM_BACKEND", "auto").lower())
     vlm_gpu_layers: int = field(default_factory=lambda: _env_int("AI4I_VLM_N_GPU_LAYERS", -1))
     vlm_ctx_len: int = field(default_factory=lambda: _env_int("AI4I_VLM_MAX_LEN", 2048))
+    vlm_max_side: int = field(default_factory=lambda: _env_int("AI4I_VLM_MAX_SIDE", 768))
+    vlm_max_tokens: int = field(default_factory=lambda: _env_int("AI4I_VLM_MAX_TOKENS", 180))
 
     # Declared parameter budget (checked by /info)
     llm_name: str = field(default_factory=lambda: os.getenv("AI4I_LLM_NAME", "Qwen/Qwen3-4B"))

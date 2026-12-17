@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
 from typing import Iterable, List, Optional, Tuple
 
 import cv2
@@ -30,6 +33,9 @@ class OfflineOCR:
         self.settings = settings
         self.glossary_terms = list(glossary_terms or [])
         self._paddle = None
+        self._cache: OrderedDict[str, OCRResult] = OrderedDict()
+        self._cache_max = 128
+        self._lock = Lock()
         self._tesseract = self._load_tesseract()
         if self.settings.ocr_engine == "paddle":
             self._init_local_paddle()
@@ -95,10 +101,16 @@ class OfflineOCR:
 
     @staticmethod
     def preprocess(img_bgr: np.ndarray, max_side: int = 1600) -> np.ndarray:
-        """Resize longest edge to <= max_side, convert to grayscale, and enhance contrast."""
+        """Resize/upscale small strips, pad borders, convert to grayscale, and enhance contrast."""
         h, w = img_bgr.shape[:2]
         if h == 0 or w == 0:
             return img_bgr
+        if min(h, w) < 80:
+            img_bgr = cv2.resize(img_bgr, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+            img_bgr = cv2.copyMakeBorder(
+                img_bgr, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=(255, 255, 255)
+            )
+            h, w = img_bgr.shape[:2]
         scale = max_side / float(max(h, w))
         if scale < 1.0:
             img_bgr = cv2.resize(img_bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
@@ -122,14 +134,14 @@ class OfflineOCR:
             return "diagram"
         return "text"
 
-    def _run_tesseract(self, gray: np.ndarray) -> Tuple[str, float, List[str], List[float]]:
+    def _run_tesseract(self, gray: np.ndarray, psm: int = 6) -> Tuple[str, float, List[str], List[float]]:
         if self._tesseract is None:
             return "", 0.0, [], []
         try:
             data = self._tesseract.image_to_data(
                 gray,
                 lang="vie",
-                config="--oem 1 --psm 6",
+                config=f"--oem 1 --psm {psm}",
                 output_type=self._tesseract.Output.DICT,
                 timeout=self.settings.ocr_timeout_s,
             )
@@ -183,6 +195,12 @@ class OfflineOCR:
         """Run safe offline OCR on raw image bytes. Never raises."""
         if not img_bytes:
             return OCRResult(text="", avg_conf=0.0, low_conf=True, kind="empty")
+        cache_key = hashlib.sha256(img_bytes).hexdigest()
+        with self._lock:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                self._cache.move_to_end(cache_key)
+                return cached
         try:
             arr = np.frombuffer(img_bytes, np.uint8)
             img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
@@ -195,7 +213,14 @@ class OfflineOCR:
                 if not text and self._tesseract is not None:
                     text, avg_conf, words, confs = self._run_tesseract(gray)
             else:
-                text, avg_conf, words, confs = self._run_tesseract(gray)
+                text, avg_conf, words, confs = self._run_tesseract(gray, psm=6)
+                if self._tesseract is not None and (
+                    not text.strip() or avg_conf < self.settings.ocr_low_conf_avg
+                ):
+                    _, otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+                    t2, c2, w2, cf2 = self._run_tesseract(otsu, psm=11)
+                    if t2.strip() and (not text.strip() or c2 > avg_conf):
+                        text, avg_conf, words, confs = t2, c2, w2, cf2
 
             fixed = fix_terms_with_glossary(
                 text, self.glossary_terms, thr=self.settings.glossary_fuzzy_thr
@@ -203,12 +228,18 @@ class OfflineOCR:
             kind = self._estimate_diagram_vs_text(gray, words, confs, len(words))
             low_conf = (not fixed.strip()) or (avg_conf < self.settings.ocr_low_conf_avg)
             labels = list(dict.fromkeys(w.strip(",.;:()") for w in fixed.split() if len(w.strip(",.;:()")) >= 2))
-            return OCRResult(
+            res = OCRResult(
                 text=fixed,
                 avg_conf=round(avg_conf, 2),
                 low_conf=low_conf,
                 kind=kind,
                 labels=labels,
             )
+            with self._lock:
+                self._cache[cache_key] = res
+                self._cache.move_to_end(cache_key)
+                if len(self._cache) > self._cache_max:
+                    self._cache.popitem(last=False)
+            return res
         except Exception:
             return OCRResult(text="", avg_conf=0.0, low_conf=True, kind="empty")

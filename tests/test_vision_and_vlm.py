@@ -118,6 +118,14 @@ def test_llamacpp_vlm_gpu_fallback_and_describe(tmp_path: Path):
         assert ("init", -1, True) in seen_calls
         assert ("init", 0, False) in seen_calls
         assert ("chat", 180, 1.15, "image_url") in seen_calls
+
+        # Repeated describe_diagram call on identical (image, question) hits cache
+        img_bytes = _make_png_bytes(320, 240)
+        d1 = v.describe_diagram(img_bytes, question="Câu hỏi lặp?")
+        d2 = v.describe_diagram(img_bytes, question="Câu hỏi lặp?")
+        assert d1 == d2
+        chat_calls = [c for c in seen_calls if c[0] == "chat"]
+        assert len(chat_calls) == 2
     finally:
         if old_llama is not None:
             sys.modules["llama_cpp"] = old_llama
